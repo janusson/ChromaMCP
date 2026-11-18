@@ -1,10 +1,11 @@
 """The stdio MCP server and its tools (W8, evidence contract W13).
 
 The only module in the tree that imports the ``mcp`` SDK.  It exposes the seven
-tools of ``PLAN.md`` §5 over **stdio and nothing else** — no HTTP, no REST, no
-hosted service (``AGENTS.md`` §3, ``M2-BRIEF.md`` §0).
+tools listed in the [surface map](../../../docs/m1-implemented-contract.md#mcp-surface)
+over **stdio and nothing else** — no HTTP, no REST, no hosted service. The map
+marks the unavailable milestone authority and the open scope discrepancy.
 
-Four rules the code makes explicit:
+Rules the code makes explicit:
 
 - **Refuse, do not guess.**  A tool whose backing unit is not built returns an
   explicit "not implemented in this unit" error, and a bad handle or a bad window
@@ -13,13 +14,14 @@ Four rules the code makes explicit:
   translated to the SDK's ``ToolError`` at the tool boundary, so the message
   survives the wire.  The translation lives *here*, not in ``errors.py``: the
   domain hierarchy must stay free of the SDK so the compute path keeps its
-  boundary (``M2-BRIEF.md`` §7's "errors.py derives from ToolError" is read as
-  "the surfaced error is a ToolError" for this reason).
+  boundary. [Wire tests](../../../tests/test_server.py) check the surfaced error;
+  the original private brief is unavailable, so its exact wording is not
+  established by this implementation.
 - **Every number carries its subject.**  A metric row names the peak or pair it
   was measured on (``measurement_id``, ``subject``, ``peaks``), and the peak row
   it refers to carries the integration window, the baseline rule and the apex it
   used — so a value can be reconstructed from the response without a transcript
-  (``AGENTS.md`` §1, the 2026-10-23 review's F3).
+  (see [the evidence rules](../../../AGENTS.md#1-scientific-and-data-integrity)).
 - **The evidence block is deterministic; the clock is not in it.**  ``provenance``
   is built from the request and the input alone, and the handles it mentions are
   digests of those same inputs, so the same request against the same file yields

@@ -29,8 +29,8 @@ def test_runtime_dependencies_are_bounded() -> None:
     ``AGENTS.md`` §5: the scaffold ships zero runtime dependencies and every
     addition is recorded at the point of addition.  W1 records ``numpy`` (the
     mzML reader is standard-library only); W6 records ``pyyaml`` (the criteria
-    file is YAML per ``M1-BRIEF.md`` §6); W8 records ``mcp`` (M2 is a stdio MCP
-    server, ``M2-BRIEF.md`` §1).
+    file uses the [YAML contract](../docs/criteria-contract.md)); W8 records
+    ``mcp`` for the [stdio surface](../docs/m1-implemented-contract.md#mcp-surface).
     """
     requires = metadata.requires("chromamcp") or []
     runtime = [r for r in requires if "extra ==" not in r]

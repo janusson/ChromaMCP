@@ -1,11 +1,11 @@
 """Estimator-level expectations by an independent route (W4).
 
-``M1-BRIEF.md`` §5.2.2 requires the expected value to be computed **at the
+[The tolerance procedure](../../TOLERANCES.md#the-procedure-w4) computes expectations **at the
 estimator level, by a different route from the one under test**: measure the
 apex and the widths at the defined heights on a *dense* trace, and combine them
 with the definition's own equation.  Comparing the package's working-rate
 estimator against a value taken from the generating parameters instead is the
-defect §5.1 describes, so nothing here reads a generating parameter — every
+defect ``AGENTS.md`` §1.4 forbids, so nothing here reads a generating parameter — every
 number is measured from a sampled trace.
 
 How this route differs from the package's (W2):

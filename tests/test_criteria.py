@@ -1,8 +1,8 @@
 """W6 tests — the criteria-file contract.
 
-One test per refusal case ``M1-BRIEF.md`` §6 names (unknown metric id, bad
+Refusal cases from the [criteria contract](../docs/criteria-contract.md): unknown metric id, bad
 operator, missing pairwise names, replicate metric without ``n``, missing
-``source``), plus a valid file that parses, and a check that no evaluation
+``source``; plus a valid file that parses, and a check that no evaluation
 leaks into this package.
 """
 

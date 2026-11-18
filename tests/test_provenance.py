@@ -1,6 +1,6 @@
 """W5 tests — the provenance record.
 
-The determinism test is the gate ``M1-BRIEF.md`` §5.2.5 names: two runs over the
+The determinism test checks [the evidence rule](../AGENTS.md#1-scientific-and-data-integrity): two runs over the
 same fixture produce byte-identical serialised output.  The rest check the
 schema, the pinned float formatting, the permitted vocabulary, and that the
 record carries the criteria id and hash.

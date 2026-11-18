@@ -1,8 +1,8 @@
 """The criteria-file contract (W6) — parse and validate only.
 
 The user supplies their own acceptance limits; the tool never bakes in an
-opinion (``M1-BRIEF.md`` §6).  This module reads the ``§6`` file, checks it
-against the documented shape, and **stops there**: it does not evaluate a
+opinion. This module reads the YAML [criteria contract](../../../docs/criteria-contract.md),
+checks its shape, and **stops there**: it does not evaluate a
 sequence, a drift or a trend.  Evaluation is M3 (``AGENTS.md`` §3).
 
 Examples of what is *refused*, each with an explicit, actionable message:
@@ -10,17 +10,17 @@ Examples of what is *refused*, each with an explicit, actionable message:
 - a ``metric`` that is not a panel metric id;
 - an ``operator`` outside ``>= > <= <``;
 - a pairwise metric without its ``between`` peak names (or a non-pairwise metric
-  that carries them);
+  that carries non-null names);
 - a replicate-based metric without ``n``;
 - a file with **no ``source``** — required by design, because the tool's job is
-  to apply the laboratory's *written* criteria, and a criteria file with no
+  to retain the laboratory's *written* criteria, and a criteria file with no
   provenance is the failure mode this project exists to avoid.
 
 One field needs care: ``on`` is a **YAML 1.1 boolean**, so an unquoted ``on:``
 is read as ``True``.  The reader detects that and asks for the key to be quoted
 (``"on": [...]``); see :func:`_reject_unknown`.
 
-The file is **YAML** (the syntax ``M1-BRIEF.md`` §6 shows).  That is the one new
+The file is **YAML**, as the linked contract describes. That is the one new
 dependency W6 adds (``pyyaml``; ``AGENTS.md`` §5 records the reason), and it is
 read through a local :class:`yaml.SafeLoader` subclass, which constructs no
 arbitrary objects and refuses duplicate keys, including merged overrides.
@@ -51,7 +51,7 @@ __all__ = [
     "parse_criteria",
 ]
 
-#: The comparison operators a limit may use (``M1-BRIEF.md`` §6).
+#: The comparison operators listed in docs/criteria-contract.md, Limit fields.
 OPERATORS = frozenset({">=", ">", "<=", "<"})
 #: The techniques a criteria file may target.
 TECHNIQUES = frozenset({"LC", "GC"})
@@ -88,7 +88,7 @@ class AppliesTo:
 
 @dataclass(frozen=True, slots=True)
 class CriteriaFile:
-    """A criteria file that satisfies the §6 contract."""
+    """A criteria file that satisfies the documented YAML parse contract."""
 
     identifier: str
     source: str
@@ -97,7 +97,7 @@ class CriteriaFile:
 
 
 def load_criteria(path: str | Path) -> CriteriaFile:
-    """Read and validate the criteria file at *path* (YAML, ``M1-BRIEF.md`` §6)."""
+    """Read and validate YAML at *path*; see the module's criteria-contract link."""
     resolved = Path(path)
     if not resolved.exists():
         raise InaccessiblePathError(f"No such criteria file: '{resolved}'.")
@@ -136,7 +136,7 @@ class _UniqueKeyLoader(yaml.SafeLoader):
 
 
 def parse_criteria(text: str) -> CriteriaFile:
-    """Parse and validate criteria *text*, refusing anything outside the §6 shape."""
+    """Parse criteria *text*, refusing shapes outside docs/criteria-contract.md."""
     try:
         raw = yaml.load(text, Loader=_UniqueKeyLoader)
     except yaml.YAMLError as exc:

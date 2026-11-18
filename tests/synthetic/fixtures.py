@@ -3,7 +3,8 @@
 Every fixture parameter is fixed here so the ground truth is reproducible.  The
 noise is Gaussian, seeded, and set at 0.2 % of the peak height — a weak peak by
 system-suitability standards — so the tolerances are honest about a *noisy*
-trace rather than a noiseless idealisation (``M1-BRIEF.md`` §5.2 step 5).
+trace rather than a noiseless idealisation; see the recorded procedure in
+[the tolerance register](../../TOLERANCES.md#the-procedure-w4).
 
 The :data:`TOLERANCE` values are historical fixture reference bounds, not
 bounds on caller measurements. Nine use the measured noisy residual times two

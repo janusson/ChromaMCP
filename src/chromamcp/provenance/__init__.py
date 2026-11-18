@@ -1,6 +1,7 @@
 """Provenance: the record emitted with every panel result (W5).
 
-The block ``M1-BRIEF.md`` §4 requires, serialised deterministically so that the
+The fields are defined by [ProvenanceRecord](record.py) and checked in
+[the record tests](../../../tests/test_provenance.py). They are serialised so the
 same input, parameters and versions produce byte-identical output.
 """
 

@@ -1,6 +1,6 @@
 """The provenance record (W5).
 
-Every panel result is emitted with the record block ``M1-BRIEF.md`` §4 requires:
+The record fields below are checked in [the record tests](../../../tests/test_provenance.py):
 the input file and its content hash, the reader, the parameters, the library
 versions, the criteria applied (or ``none``), a per-metric block, and a UTC
 timestamp **labelled as the run time, not the acquisition time**.
@@ -60,8 +60,8 @@ __all__ = [
     "utc_now",
 ]
 
-#: The verdicts a per-metric block may carry.  ``M1-BRIEF.md`` §4 names
-#: ``pass`` / ``flag`` / ``not-evaluated``; M1 does not evaluate a sequence, so
+#: The per-metric vocabulary is ``pass`` / ``flag`` / ``not-evaluated``.
+#: See tests/test_provenance.py for the record contract. M1 does not evaluate a sequence, so
 #: every record it emits carries ``not-evaluated``.
 VERDICTS = frozenset({"pass", "flag", "not-evaluated"})
 
@@ -90,7 +90,7 @@ class Reader:
 
 @dataclass(frozen=True, slots=True)
 class LibraryVersions:
-    """The versions the result depends on (``M1-BRIEF.md`` §4)."""
+    """The package, numpy, mzML reader and Python versions recorded for the result."""
 
     chromamcp: str
     numpy: str

@@ -1,9 +1,9 @@
 """W7 tests — the mechanical checks the M1 exit gate names.
 
-Three invariants ``M1-BRIEF.md`` §8 requires, checked rather than asserted in
-prose: the tree carries no banned vocabulary; the compute path imports no MCP
-SDK, network client, LLM or vendor parser; and the provenance record carries
-every field §4 lists.
+Mechanical checks of the [repository rules](../AGENTS.md): vocabulary (§2),
+compute-path imports (§3), and the fields of
+[ProvenanceRecord](../src/chromamcp/provenance/record.py). The field set is
+checked below; no private brief is needed to inspect it.
 """
 
 from __future__ import annotations
