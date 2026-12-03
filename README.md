@@ -1,7 +1,9 @@
 # ChromaMCP
 
-> **Status: specification only.** This repository contains no implementation yet. It is
-> a stated direction, not working software.
+> **Default-branch status: specification only.** The default branch contains no
+> implementation. An initial M1 implementation candidate is under
+> [draft review in PR #1](https://github.com/janusson/ChromaMCP/pull/1); it has not
+> been released.
 
 An MCP server intended to give AI clients chromatographic domain tools — so that a
 question about a method, a system, or a procedure resolves against a named clause rather
@@ -28,9 +30,12 @@ reviewer. Tooling can make the reasoning traceable; it cannot make the decision.
 
 ## Status
 
-Nothing here should be depended on. When there is an implementation, this section will
-say what it does and does not establish, in the same way the other projects in this
-account do.
+The draft M1 candidate describes mzML chromatogram ingestion, system-suitability
+metrics with recorded formula sources, result provenance, and a stdio MCP interface.
+These are proposed capabilities under review, not released or independently
+validated software. Follow the draft pull request for the implementation scope and
+qualification evidence. Nothing on the default branch should be depended on as an
+executable tool.
 
 ## Licence
 
