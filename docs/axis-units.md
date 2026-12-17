@@ -64,3 +64,18 @@ Synthetic regression cases exercise no time unit, an unsupported time unit,
 seconds, minutes, absorbance, arbitrary opaque intensity metadata, missing
 intensity metadata, and height/area unit labels. The absence of units is not
 replaced with a numerical zero or a detector convention.
+
+## Spectrum-derived reconstructed channels
+
+The optional bounded MSMCP adapter records normalized channel `time` in minutes
+and retains the selected scans' explicit source values and time unit metadata
+when the selected scans share one explicit `unitAccession` (`UO:0000010` second
+or `UO:0000031` minute; legacy PSI-MS minute/second accessions are retained
+verbatim). A name-only or missing unit accession, conflicting accession/name,
+or mixed selected time units is refused; no unit is inferred. The reconstructed
+channel's intensity unit is recorded as `unknown` because the upstream spectrum
+reader does not retain an intensity-unit declaration; it is never inferred from
+the chromatogram kind. The channel records `origin=reconstructed_from_spectra`,
+the actual MSMCP backend version and the extraction parameters so a stored
+channel and a reconstructed channel are never interchangeable without that
+label.

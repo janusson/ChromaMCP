@@ -25,6 +25,7 @@ path contains no LLM: `server/` is the only package that imports the MCP SDK.
 | In M1 | Not in M1 |
 |---|---|
 | mzML chromatogram ingestion (TIC, XIC, BPC) | Vendor raw formats — refused with a conversion instruction |
+| Optional bounded adapter to released MSMCP for spectrum-derived TIC/BPC/XIC with explicit stored/reconstructed origin | Native chromatogramList in the adapter; referenceable parameter-group resolution; unreleased upstream branches |
 | Pure metric functions with cited formula ids | Peak detection or integration as a feature |
 | Synthetic fixtures with analytic ground truth | Sequence evaluation, drift and trend logic (M3) |
 | Criteria-file parse and validate only | Criteria evaluation (M3) |
@@ -40,10 +41,12 @@ Refused, each with a reason: the `indexedmzML` wrapper; `referenceableParamGroup
 MS-Numpress arrays; an array with no precision term; a time unit given by name without an
 accession, or none at all; any vendor binary format.
 
-Never done: intensity conversion, a unit inferred from the chromatogram kind, full schema or
-controlled-vocabulary checking, or reading spectra. `load_chromatogram` and
-`summarise_chromatogram` repeat the reader scope; tools operating on a stored handle retain that
-scope in the handle's provenance and axes.
+Never done by the native reader: intensity conversion, a unit inferred from the chromatogram kind,
+full schema or controlled-vocabulary checking, or reading spectra. The optional bounded MSMCP
+adapter reconstructs TIC/BPC/XIC from spectra only when explicitly requested; it refuses referenceable
+parameter groups, missing precision, missing or name-only units and mixed units. `load_chromatogram`
+and `summarise_chromatogram` repeat the relevant backend reader scope; tools operating on a stored
+handle retain that scope in the handle's provenance and axes.
 
 ## Geometry
 
@@ -90,11 +93,34 @@ Every result also carries a provenance block. The block excluding the sibling `e
 timestamp is deterministic: two runs over the same input produce byte-identical evidence; the full
 response differs only in `event.timestamp_utc`.
 
+## Optional MSMCP spectrum-derived adapter
+
+The native stored-channel reader remains the default.  With the optional
+`interop` extra (`msmcp>=1.0.3,<2`, released PyPI package), an explicit
+`reconstruct_from_spectra` request delegates spectrum decoding to
+`msmcp.mzml` and TIC/BPC/targeted XIC extraction to `msmcp.chromatograms`.
+Every channel records its origin (`stored_by_acquisition_system` or
+`reconstructed_from_spectra`), actual backend name/version, extraction
+parameters, source SHA-256 and axis units.  Indexed mzML spectra, explicit
+second/minute `unitAccession` values, zlib arrays and 32/64-bit precision are
+supported through that backend.  The adapter explicitly refuses
+`referenceableParamGroupRef`, missing precision, missing/name-only/conflicting
+time units, malformed inputs, unsupported formats and resource-limit
+violations.  It does not read native chromatogram channels or infer missing
+time/intensity units.  See `docs/msmcp-interop.md` for the capability matrix and
+the smallest shared interface.
+
 ## MCP surface
 
 Seven tools. Five are implemented: `load_chromatogram`, `summarise_chromatogram`, `integrate_peaks`,
 `compute_suitability`, `release_reference`. Two are refusal stubs for M3: `assess_sequence` and
 `trend_qc` raise an explicit "not implemented in this unit" rather than returning a number.
+
+`load_chromatogram` accepts explicit optional reconstruction parameters
+(`reconstruct_from_spectra`, `targets_mz`, `tolerance`, `tolerance_unit`,
+`ms_level`, `retention_time_range_min`, `max_spectra`) and returns the same seven
+tool surface; stored mode ignores no reconstruction parameters silently and
+refuses them if the explicit flag is absent.
 
 `integrate_peaks` measures caller-supplied index windows through the geometry above. It detects no
 peaks and chooses no windows; supplying the window is the caller's step.
@@ -108,11 +134,13 @@ the reported hash and the returned bytes describe the same input.
 
 ## Relationship to MSMCP
 
-MSMCP's mzML reader is a spectrum reader; ChromaMCP reads inline mzML `chromatogramList`
-channels, a different mzML subset. MSMCP does not implement system-suitability equations, so
-there is no scientific implementation to duplicate. ChromaMCP keeps its own standard-library plus
-`numpy` chromatogram reader and its own filesystem-boundary module rather than adding a runtime
-dependency on MSMCP.
+MSMCP's released mzML reader is a spectrum reader; ChromaMCP's native reader owns inline mzML
+`chromatogramList` channels. MSMCP does not implement system-suitability equations, so there is
+no scientific implementation to duplicate. ChromaMCP keeps its own standard-library plus `numpy`
+stored-channel reader at runtime and uses released MSMCP only through the optional bounded
+compatibility adapter for spectrum-derived TIC/BPC/XIC.  MassFlow's released v1.0.0 tag has no
+chromatogram extraction and loads mzML spectra through matchms at MS level 2 by default, so it is
+not a dependency here.
 
 ## Verification evidence
 

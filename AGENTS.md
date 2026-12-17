@@ -56,6 +56,7 @@ The output is evidence a qualified person can review. It asserts nothing more.
 | In v0.1 / M1 | Out — do not start without a recorded decision |
 |---|---|
 | mzML chromatogram ingestion (TIC, XIC, BPC) | Additional MCP tools or transports beyond the seven implemented stdio tools |
+| Optional bounded adapter to released `msmcp>=1.0.3,<2` for spectrum-derived TIC/BPC/XIC with explicit stored/reconstructed origin | Vendor raw readers, native chromatogramList in the adapter, referenceable parameter-group resolution, or reference to unreleased upstream branches |
 | Pure metric functions, each cited and tolerance-stated | Sequence evaluation, drift or trend logic (M3) |
 | Synthetic fixtures with analytic ground truth | Vendor raw-file parsers |
 | Criteria-file parse + validate only | Network transport, hosted service, web UI |

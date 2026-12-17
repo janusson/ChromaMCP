@@ -40,13 +40,21 @@ dependencies = [
 test = [
     "pytest>=8.3",
 ]
+# Optional interop adapter for spectrum-derived chromatograms.  It uses the
+# released PyPI MSMCP runtime and never an unreleased branch; core ChromaMCP
+# installs stay free of this dependency.  MSMCP is MIT-compatible like the
+# other dependencies (AGENTS.md section 6).
+interop = [
+    "msmcp>=1.0.3,<2",
+]
 dev = [
     "chromamcp[test]",
+    "chromamcp[interop]",
     "ruff>=0.11",
     "mypy>=1.15",
     "basedpyright>=1.16",
     # Type stubs for the W6 YAML reader (pyyaml ships no inline types). Dev-only,
-    # so it is not a runtime dependency and does not affect the §5 bound.
+    # so it is not a runtime dependency and does not affect the section 5 bound.
     "types-pyyaml>=6.0",
 ]
 

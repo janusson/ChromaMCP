@@ -15,12 +15,14 @@ __all__ = [
     "ChannelResolutionError",
     "ChromamcpError",
     "CriteriaError",
+    "DependencyUnavailableError",
     "InaccessiblePathError",
     "MalformedFileError",
     "MetricInputError",
     "PathEscapeError",
     "PeakGeometryError",
     "ReferenceError",
+    "ResourceLimitError",
     "SourceChangedError",
     "UnsupportedFormatError",
 ]
@@ -64,6 +66,14 @@ class ChannelResolutionError(ChromamcpError):
 
 class CriteriaError(ChromamcpError):
     """Raised when a criteria file cannot be parsed or violates the §6 contract."""
+
+
+class DependencyUnavailableError(ChromamcpError):
+    """Raised when an optional compatibility backend or decoder is unavailable."""
+
+
+class ResourceLimitError(ChromamcpError):
+    """Raised when a source or extraction exceeds a configured resource limit."""
 
 
 class ReferenceError(ChromamcpError):

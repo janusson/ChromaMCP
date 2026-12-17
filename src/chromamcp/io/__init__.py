@@ -1,14 +1,23 @@
 """Ingestion: read chromatographic data into typed objects.
 
-W1 covers **mzML chromatogram ingestion**, TIC, XIC and BPC.  The reader is
-standard-library only and takes ``numpy`` as its single runtime dependency
-(``AGENTS.md`` §5); every vendor binary format is refused with an explicit
-conversion instruction rather than read approximately (``AGENTS.md`` §4).
+W1 covers **mzML chromatogram ingestion**, TIC, XIC and BPC.  The native
+chromatogramList reader is standard-library plus ``numpy``; every vendor binary
+format is refused with an explicit conversion instruction rather than read
+approximately (``AGENTS.md`` §4).  An optional bounded adapter to released MSMCP
+reconstructs TIC/BPC/XIC from spectra when explicitly requested and marks those
+channels as reconstructed.
 """
 
 from __future__ import annotations
 
+from chromamcp.io.msmcp_adapter import (
+    SpectrumExtractionResult,
+    read_spectrum_chromatograms,
+    reconstructed_reader_scope,
+)
 from chromamcp.io.mzml import (
+    ORIGIN_RECONSTRUCTED,
+    ORIGIN_STORED,
     Chromatogram,
     ChromatogramKind,
     SourceSnapshot,
@@ -20,12 +29,17 @@ from chromamcp.io.mzml import (
 )
 
 __all__ = [
+    "ORIGIN_RECONSTRUCTED",
+    "ORIGIN_STORED",
     "Chromatogram",
     "ChromatogramKind",
     "SourceSnapshot",
+    "SpectrumExtractionResult",
     "read_chromatograms",
     "read_chromatograms_with_source",
     "read_source_bytes",
+    "read_spectrum_chromatograms",
     "read_tic",
     "read_xic",
+    "reconstructed_reader_scope",
 ]

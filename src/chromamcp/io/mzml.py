@@ -44,7 +44,10 @@ rather than guessing:
   hash that identifies something else.
 
 Only mzML is accepted.  Every vendor binary format, and every other extension,
-is refused with an explicit conversion instruction (``AGENTS.md`` §4).
+is refused with an explicit conversion instruction (``AGENTS.md`` §4).  This
+module reads stored ``chromatogramList`` channels only; spectrum-derived
+TIC/BPC/XIC reconstruction lives in the optional bounded MSMCP compatibility
+adapter (``chromamcp.io.msmcp_adapter``).
 """
 
 from __future__ import annotations
@@ -64,6 +67,7 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
+from chromamcp import __version__
 from chromamcp.errors import (
     ChannelResolutionError,
     InaccessiblePathError,
@@ -73,6 +77,8 @@ from chromamcp.errors import (
 )
 
 __all__ = [
+    "ORIGIN_RECONSTRUCTED",
+    "ORIGIN_STORED",
     "Chromatogram",
     "ChromatogramKind",
     "SourceSnapshot",
@@ -118,6 +124,13 @@ _REFUSED_FORMATS: dict[str, str] = {
 }
 
 
+#: Origin labels carried by every chromatogram channel.  A stored channel was
+#: written by the acquisition system in an mzML chromatogramList; a
+#: reconstructed channel was derived from spectra by a compatibility backend.
+ORIGIN_STORED = "stored_by_acquisition_system"
+ORIGIN_RECONSTRUCTED = "reconstructed_from_spectra"
+
+
 class ChromatogramKind(Enum):
     """The chromatogram channel types this reader distinguishes."""
 
@@ -156,6 +169,13 @@ class Chromatogram:
     intensity_unit_name: str | None
     intensity_unit_cv_ref: str | None
     target_mz: float | None = None
+    #: ``stored_by_acquisition_system`` or ``reconstructed_from_spectra``.
+    origin: str = ORIGIN_STORED
+    #: Actual reader/extraction backend identity and installed version.
+    backend: str = "chromamcp.io.mzml"
+    backend_version: str = __version__
+    #: Parameters of spectrum-derived extraction, or ``None`` for stored data.
+    extraction_parameters: dict[str, object] | None = None
 
     @property
     def intensity_unit(self) -> str:

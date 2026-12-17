@@ -49,6 +49,7 @@ import logging
 import sys
 from dataclasses import asdict
 from datetime import UTC, datetime
+from typing import Literal
 
 import numpy as np
 from mcp.server.mcpserver import MCPServer
@@ -64,6 +65,12 @@ from chromamcp.geometry import (
     five_percent_width,
     half_height_width,
     resolve_baseline,
+)
+from chromamcp.io.msmcp_adapter import (
+    BACKEND_NAME,
+    MAX_SPECTRA,
+    read_spectrum_chromatograms,
+    reconstructed_reader_scope,
 )
 from chromamcp.io.mzml import (
     Chromatogram,
@@ -117,6 +124,8 @@ def _provenance(
     *,
     operation: dict[str, object],
     axes: list[dict[str, object]],
+    reader: str = "chromamcp.io.mzml",
+    reconstruction: dict[str, object] | None = None,
 ) -> dict[str, object]:
     """The deterministic half of the response: no clock, no allocation order.
 
@@ -124,15 +133,18 @@ def _provenance(
     here (``AGENTS.md`` §1.7).  The run time is in the sibling ``event`` block,
     which is metadata about the call rather than part of the evidence.
     """
-    return {
+    block: dict[str, object] = {
         "input_file": None if source is None else {"path": source, "sha256": sha256},
-        "reader": "chromamcp.io.mzml",
+        "reader": reader,
         "library_versions": asdict(library_versions()),
         "criteria": None,
         "measurement_uncertainty": "not-evaluated",
         "operation": operation,
         "axes": axes,
     }
+    if reconstruction is not None:
+        block["reconstruction"] = reconstruction
+    return block
 
 
 def _event() -> dict[str, object]:
@@ -202,6 +214,12 @@ def _channel(index: int, chromatogram: Chromatogram) -> dict[str, object]:
         "id": chromatogram.id,
         "kind": chromatogram.kind.value,
         "n_points": chromatogram.n_points,
+        "origin": chromatogram.origin,
+        "backend": {
+            "name": chromatogram.backend,
+            "version": chromatogram.backend_version,
+        },
+        "extraction_parameters": chromatogram.extraction_parameters,
         "axes": _axes(chromatogram),
     }
 
@@ -435,15 +453,114 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
 
     @server.tool(
         name="load_chromatogram",
-        description="Read an mzML file's TIC/XIC channels; returns a handle.",
+        description=(
+            "Read stored mzML chromatogram channels, or explicitly reconstruct "
+            "TIC/BPC/XIC from spectra through the released MSMCP adapter."
+        ),
     )
-    def load_chromatogram(path: str) -> dict[str, object]:
+    def load_chromatogram(
+        path: str,
+        reconstruct_from_spectra: bool = False,
+        targets_mz: list[float] | None = None,
+        tolerance: float = 5.0,
+        tolerance_unit: Literal["ppm", "Da"] = "ppm",
+        ms_level: int = 1,
+        retention_time_range_min: list[float] | None = None,
+        max_spectra: int = MAX_SPECTRA,
+    ) -> dict[str, object]:
+        if not reconstruct_from_spectra and (
+            targets_mz
+            or tolerance != 5.0
+            or tolerance_unit != "ppm"
+            or ms_level != 1
+            or retention_time_range_min is not None
+            or max_spectra != MAX_SPECTRA
+        ):
+            raise ToolError(
+                "reconstruction parameters require reconstruct_from_spectra=true; "
+                "stored mzML chromatogramList mode was requested."
+            )
+        reconstruction: dict[str, object] | None = None
         try:
-            allowed = resolve_path(path, policy=policy)
-            snapshot, chromatograms = read_chromatograms_with_source(allowed)
+            if reconstruct_from_spectra:
+                if retention_time_range_min is not None:
+                    if len(retention_time_range_min) != 2:
+                        raise ToolError(
+                            "retention_time_range_min must be [start, end]."
+                        )
+                    rt_range = (
+                        retention_time_range_min[0],
+                        retention_time_range_min[1],
+                    )
+                else:
+                    rt_range = None
+                adapter_result = read_spectrum_chromatograms(
+                    path,
+                    policy=policy,
+                    targets_mz=targets_mz or [],
+                    tolerance=tolerance,
+                    tolerance_unit=tolerance_unit,
+                    ms_level=ms_level,
+                    retention_time_range_min=rt_range,
+                    max_spectra=max_spectra,
+                )
+                snapshot = adapter_result.source
+                chromatograms = adapter_result.chromatograms
+                reader = BACKEND_NAME
+                backend_version = adapter_result.backend_version
+                reconstruction = {
+                    "origin": "reconstructed_from_spectra",
+                    "backend": {
+                        "name": adapter_result.backend,
+                        "version": adapter_result.backend_version,
+                    },
+                    "extraction_parameters": adapter_result.extraction_parameters,
+                    "acquisition": adapter_result.acquisition,
+                    "completeness": adapter_result.completeness,
+                    "missing_observations": list(adapter_result.missing_observations),
+                    "warnings": list(adapter_result.warnings),
+                    "mzml_container": adapter_result.mzml_container,
+                }
+                scope = reconstructed_reader_scope()
+                operation_arguments: dict[str, object] = {
+                    "path": snapshot.path,
+                    "reconstruct_from_spectra": True,
+                    "targets_mz": list(targets_mz or []),
+                    "tolerance": tolerance,
+                    "tolerance_unit": tolerance_unit,
+                    "ms_level": ms_level,
+                    "retention_time_range_min": retention_time_range_min,
+                    "max_spectra": max_spectra,
+                }
+            else:
+                allowed = resolve_path(path, policy=policy)
+                snapshot, chromatograms = read_chromatograms_with_source(allowed)
+                reader = "chromamcp.io.mzml"
+                backend_version = __version__
+                scope = reader_scope()
+                operation_arguments = {"path": snapshot.path}
         except ChromamcpError as exc:
             raise ToolError(str(exc)) from exc
         resolved = snapshot.path
+        key_parts: tuple[object, ...] = (
+            "chromatograms",
+            snapshot.sha256,
+            resolved,
+            __version__,
+        )
+        if reconstruct_from_spectra:
+            key_parts += (
+                BACKEND_NAME,
+                backend_version,
+                tuple(targets_mz or []),
+                tolerance,
+                tolerance_unit,
+                ms_level,
+                tuple(retention_time_range_min)
+                if retention_time_range_min is not None
+                else None,
+                max_spectra,
+            )
         reference = store.put(
             "chromatograms",
             {
@@ -451,12 +568,18 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
                 "source": resolved,
                 "sha256": snapshot.sha256,
                 "n_bytes": snapshot.n_bytes,
+                "reader": reader,
+                "backend_version": backend_version,
+                "reconstruction": reconstruction,
+                "reader_scope": scope,
             },
-            key=_content_key("chromatograms", snapshot.sha256, resolved, __version__),
+            key=_content_key(*key_parts),
         )
         return {
             "reference": reference,
-            "reader_scope": reader_scope(),
+            "reader_scope": scope,
+            "backend": {"name": reader, "version": backend_version},
+            "reconstruction": reconstruction,
             "n_channels": len(chromatograms),
             "n_bytes": snapshot.n_bytes,
             "channels": [
@@ -465,10 +588,12 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
             "provenance": _provenance(
                 resolved,
                 snapshot.sha256,
+                reader=reader,
+                reconstruction=reconstruction,
                 axes=[_axes(item) for item in chromatograms],
                 operation={
                     "tool": "load_chromatogram",
-                    "arguments": {"path": resolved},
+                    "arguments": operation_arguments,
                 },
             ),
             "event": _event(),
@@ -491,7 +616,12 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
         ]
         return {
             "reference": reference,
-            "reader_scope": reader_scope(),
+            "reader_scope": payload.get("reader_scope", reader_scope()),
+            "backend": {
+                "name": payload.get("reader", "chromamcp.io.mzml"),
+                "version": payload.get("backend_version", __version__),
+            },
+            "reconstruction": payload.get("reconstruction"),
             "n_channels": len(chromatograms),
             "n_points_total": sum(item.n_points for item in chromatograms),
             "n_bytes": payload["n_bytes"],
@@ -504,6 +634,8 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
             "provenance": _provenance(
                 payload["source"],
                 payload["sha256"],
+                reader=payload.get("reader", "chromamcp.io.mzml"),
+                reconstruction=payload.get("reconstruction"),
                 axes=[_axes(item) for item in chromatograms],
                 operation={
                     "tool": "summarise_chromatogram",
@@ -569,6 +701,8 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
                 "windows": windows,
                 "source": payload["source"],
                 "sha256": payload["sha256"],
+                "reader": payload.get("reader", "chromamcp.io.mzml"),
+                "reconstruction": payload.get("reconstruction"),
             },
             key=_content_key(
                 "peaks",
@@ -588,6 +722,8 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
             "provenance": _provenance(
                 payload["source"],
                 payload["sha256"],
+                reader=payload.get("reader", "chromamcp.io.mzml"),
+                reconstruction=payload.get("reconstruction"),
                 axes=[axes],
                 operation={
                     "tool": "integrate_peaks",
@@ -693,6 +829,8 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
             "provenance": _provenance(
                 payload["source"],
                 payload["sha256"],
+                reader=payload.get("reader", "chromamcp.io.mzml"),
+                reconstruction=payload.get("reconstruction"),
                 axes=[payload["axes"]],
                 operation={
                     "tool": "compute_suitability",
