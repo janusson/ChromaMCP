@@ -12,6 +12,8 @@ for any correct implementation.
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pytest
 from numpy.typing import NDArray
@@ -99,12 +101,108 @@ def test_full_experiment_preserves_the_recorded_margin() -> None:
             assert 2 * max(row.relative for row in noisy) <= reference
 
 
+# Portable evidence-verification contract.  The checked artifact is serialised
+# deterministically from the reference environment, but near-zero noiseless
+# residuals and the last printed digit of rounded values can move by a few ULPs
+# across platforms/libm/BLAS builds.  These tolerances cover that floating-point
+# variation; the scientific acceptance bounds are enforced separately on the
+# unrounded Residual.relative values.
+_EVIDENCE_REL_TOL = 2.0e-6
+_EVIDENCE_NOISELESS_ABS_TOL = 1.0e-9
+_EVIDENCE_NOISY_ABS_TOL = 1.0e-12
+
+
+def _evidence_cells(line: str) -> list[str]:
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def _evidence_number_matches(
+    actual: float,
+    recorded_text: str,
+    *,
+    rel_tol: float,
+    abs_tol: float,
+    where: str,
+) -> None:
+    recorded = float(recorded_text)
+    if recorded == 0.0:
+        assert actual == 0.0, f"{where}: expected exact zero, got {actual!r}"
+        return
+    assert math.isclose(actual, recorded, rel_tol=rel_tol, abs_tol=abs_tol), (
+        f"{where}: computed {actual!r} differs from recorded {recorded!r} "
+        f"(rel_tol={rel_tol}, abs_tol={abs_tol})"
+    )
+
+
 def test_checked_evidence_is_the_full_experiment_replay() -> None:
     from pathlib import Path
 
     path = Path(__file__).parent / "synthetic" / "tolerance-evidence.md"
     assert path.is_file(), "the complete experiment needs its checked evidence artifact"
-    assert path.read_text(encoding="utf-8") == report()
+    recorded = path.read_text(encoding="utf-8")
+    computed = report()
+    recorded_lines = recorded.splitlines()
+    computed_lines = computed.splitlines()
+    header_line = (
+        "| Metric | Noiseless maximum | Noisy maximum | 2x noisy maximum | "
+        "Worst rate | Worst seed | Historical reference bound |"
+    )
+    assert recorded.endswith("\n")
+    assert header_line in recorded_lines
+    header_index = recorded_lines.index(header_line)
+    assert recorded_lines[: header_index + 2] == computed_lines[: header_index + 2]
+    recorded_rows = recorded_lines[header_index + 2 :]
+    computed_rows = computed_lines[header_index + 2 :]
+    assert len(recorded_rows) == len(computed_rows) == len(fixtures.TOLERANCE)
+    for recorded_line, computed_line in zip(recorded_rows, computed_rows, strict=True):
+        recorded_cells = _evidence_cells(recorded_line)
+        computed_cells = _evidence_cells(computed_line)
+        assert len(recorded_cells) == len(computed_cells) == 7
+        metric_id = recorded_cells[0]
+        assert metric_id == computed_cells[0]
+        assert metric_id in fixtures.TOLERANCE
+        # Structure, metric order, winning rate/seed, and the historical bound
+        # are exact; only the floating-point statistics use the portable bounds.
+        assert recorded_cells[4:7] == computed_cells[4:7]
+        if metric_id == "rsd_replicates":
+            # The fixed positive-response vector has no platform-dependent route.
+            assert recorded_cells[1:4] == computed_cells[1:4]
+            assert recorded_cells[1:3] == ["0.000000e+00", "0.000000e+00"]
+            assert recorded_cells[3] == "not-derived"
+            continue
+        _evidence_number_matches(
+            float(computed_cells[1]),
+            recorded_cells[1],
+            rel_tol=_EVIDENCE_REL_TOL,
+            abs_tol=_EVIDENCE_NOISELESS_ABS_TOL,
+            where=f"{metric_id} noiseless maximum",
+        )
+        _evidence_number_matches(
+            float(computed_cells[2]),
+            recorded_cells[2],
+            rel_tol=_EVIDENCE_REL_TOL,
+            abs_tol=_EVIDENCE_NOISY_ABS_TOL,
+            where=f"{metric_id} noisy maximum",
+        )
+        if recorded_cells[3] == "not-derived":
+            assert computed_cells[3] == "not-derived"
+        else:
+            _evidence_number_matches(
+                float(computed_cells[3]),
+                recorded_cells[3],
+                rel_tol=_EVIDENCE_REL_TOL,
+                abs_tol=_EVIDENCE_NOISY_ABS_TOL,
+                where=f"{metric_id} 2x noisy maximum",
+            )
+
+
+def test_evidence_report_serialisation_is_deterministic() -> None:
+    from tests.synthetic import derive_tolerances as replay
+
+    first = report()
+    replay.experiment.cache_clear()
+    replay.dense_expectations.cache_clear()
+    assert report() == first
 
 
 def test_relative_error_at_zero_expected_value_is_refused() -> None:

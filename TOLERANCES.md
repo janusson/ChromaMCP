@@ -123,6 +123,45 @@ record. Its historical floor is marked rather than re-derived. The replay
 reproduces the historical rounded residuals; it does not extend the studied
 domain or establish production uncertainty.
 
+### Portable evidence verification (2026-12-17)
+
+The evidence artifact is a deterministic serialisation from the reference
+environment: sorted metric rows, fixed column order and `.6e` formatting. A
+portable verification contract keeps that serialisation while separating
+scientifically meaningful estimator disagreement from platform floating-point
+variation:
+
+- **Exact:** the header and domain description, metric order, winning rate and
+  seed, the `not-derived` marker, the historical reference bound, and zero
+  values.
+- **Numeric statistics:** compared against the recorded `.6e` cells with
+  relative tolerance `2e-6` (covering the displayed rounding unit and an
+  adjacent last digit at a rounding boundary) and an absolute floor `1e-9` for
+  the noiseless maximum column. The floor covers near-zero residuals that move
+  with platform linear algebra and `libm`; the smallest scientific reference
+  bound is `1e-2` for the trace metrics, so this floor is at least seven orders
+  below the acceptance scale.
+- **Acceptance bounds are unchanged and exact:** every residual is still
+  checked unrounded against its reference in `tests/test_ground_truth.py`, and
+  the ×2 noisy-margin check still uses the computed maximum rather than the
+  rounded serialisation. This contract changes neither a reference bound nor a
+  fixture result.
+
+The numerical cause of the cross-platform differences is the near-zero column,
+not the scientific estimator disagreement. The independent dense apex fits a
+parabola with `numpy.polyfit` on raw time coordinates around 1 min with a
+`1e-5 min` grid; the scaled Vandermonde condition number is about `9e10`, so
+LAPACK/BLAS implementation differences move the dense vertex by about
+`1e-11 min`. That propagates into `capacity_factor` (division by `0.3 min`),
+`selectivity`, and apex-height metrics at the `1e-11` to `1e-8` relative
+level. Working-grid transcendental/crossing differences similarly move the
+last printed digit of meaningful discretisation residuals by at most about
+`1e-10` relative/absolute. By contrast, the noisy maxima are `1e-3` to
+`2.4e-2`, and those plus the worst rate/seed were identical across macOS
+arm64, Linux arm64, and the recorded Ubuntu CI run. The portable check was
+exercised on macOS arm64 and Linux arm64; the Ubuntu CI log supplies the
+third comparison point.
+
 Notes.  `A` uses the EMG fixture because a Gaussian cannot exercise tailing.  `k′` and `α` inherit any
 error in the supplied `t0`, which is reported separately.  `Rs`'s residual is unchanged by the W12
 coefficient correction: both routes combine the same widths with the same constant, so a relative

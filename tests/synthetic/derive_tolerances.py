@@ -11,6 +11,13 @@ Expectations use dense-route geometry and literal equations from SOURCES.md;
 no production metric is called to compute an expected value. The observed
 route uses production geometry and metrics. No rounding policy is inferred
 from the historical register's nonuniform upward rounding.
+
+The printed report is deterministic within an environment. Its checked-artifact
+verification is portable across plausible floating-point implementations under
+the contract in TOLERANCES.md: structure, seeds, rates, bounds and zeros exact;
+numeric cells within display-rounding/ULP tolerance, with a small absolute
+floor for near-zero noiseless residuals. Scientific bounds are checked on the
+unrounded residuals, never by this serialisation.
 """
 
 from __future__ import annotations
