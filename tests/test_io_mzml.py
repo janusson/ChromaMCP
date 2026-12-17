@@ -540,6 +540,36 @@ def test_missing_precision_is_refused(tmp_path: Path) -> None:
     assert "precision" in str(excinfo.value)
 
 
+def test_conflicting_precision_terms_are_refused(tmp_path: Path) -> None:
+    doc = _tic_document([0.0, 1.0], [1.0, 2.0]).replace(
+        'name="64-bit float" value=""',
+        'name="64-bit float" value=""/>'
+        '<cvParam cvRef="MS" accession="MS:1000521" name="32-bit float" value=""',
+    )
+    with pytest.raises(MalformedFileError, match="both 32-bit and 64-bit"):
+        read_tic(_write(tmp_path, doc, name="conflicting-precision.mzML"))
+
+
+def test_conflicting_compression_terms_are_refused(tmp_path: Path) -> None:
+    doc = _tic_document([0.0, 1.0], [1.0, 2.0]).replace(
+        'name="no compression" value=""',
+        'name="no compression" value=""/>'
+        '<cvParam cvRef="MS" accession="MS:1000574" name="zlib compression" value=""',
+    )
+    with pytest.raises(
+        MalformedFileError, match="both zlib compression and no compression"
+    ):
+        read_tic(_write(tmp_path, doc, name="conflicting-compression.mzML"))
+
+
+def test_invalid_default_array_length_is_refused(tmp_path: Path) -> None:
+    doc = _tic_document([0.0, 1.0], [1.0, 2.0]).replace(
+        'defaultArrayLength="2"', 'defaultArrayLength="two"'
+    )
+    with pytest.raises(MalformedFileError, match="defaultArrayLength"):
+        read_tic(_write(tmp_path, doc, name="invalid-default-length.mzML"))
+
+
 def test_seconds_are_converted_and_source_axis_is_retained(tmp_path: Path) -> None:
     doc = _tic_document(
         [0.0, 30.0, 60.0],

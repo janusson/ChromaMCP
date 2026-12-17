@@ -55,7 +55,7 @@ The output is evidence a qualified person can review. It asserts nothing more.
 
 | In v0.1 / M1 | Out — do not start without a recorded decision |
 |---|---|
-| mzML chromatogram ingestion (TIC, XIC) | Any MCP SDK, tool or server (that is M2) |
+| mzML chromatogram ingestion (TIC, XIC, BPC) | Additional MCP tools or transports beyond the seven implemented stdio tools |
 | Pure metric functions, each cited and tolerance-stated | Sequence evaluation, drift or trend logic (M3) |
 | Synthetic fixtures with analytic ground truth | Vendor raw-file parsers |
 | Criteria-file parse + validate only | Network transport, hosted service, web UI |
@@ -109,8 +109,9 @@ distribution.
 ## 9. Publication and handoff
 
 - **Nothing is published without the maintainer's approval of the exact text.** That covers the
-  README, the repository description, release notes, and any post or write-up. Absent that approval,
-  this repository has **no README by design** — its absence is not an oversight to be fixed.
+  README, the repository description, release notes, and any post or write-up. A root README is
+  published only with that approval and must state what is and is not established; where no README
+  is approved, its absence is not an oversight to be fixed.
 - Work lands on a branch, **never `main`**. Do not push. Deliver a patch or bundle plus the exact
   commands to apply it, and state plainly that nothing was pushed.
 - Collapse to one commit before handoff, leave `git status --porcelain` empty in the handoff tree,

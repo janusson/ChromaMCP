@@ -17,8 +17,9 @@ requires-python = ">=3.13"
 #
 # W6 (2026-10-11) adds `pyyaml`: M1-BRIEF.md §6 shows the criteria file in YAML
 # syntax, so a YAML reader is required.  PyYAML is MIT-licensed and
-# MIT-compatible (AGENTS.md §6) and is used only through `yaml.safe_load`, which
-# constructs no arbitrary objects.  (Recorded alternative: TOML via the stdlib
+# MIT-compatible (AGENTS.md §6) and is read only through a `yaml.SafeLoader`
+# subclass, which constructs no arbitrary objects and refuses duplicate keys.
+# (Recorded alternative: TOML via the stdlib
 # `tomllib` would avoid this dependency but change the brief's shown format.)
 #
 # W8 (2026-10-11) adds `mcp`: M2 is a local MCP server over stdio, and the SDK is

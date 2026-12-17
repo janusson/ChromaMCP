@@ -41,7 +41,9 @@ MS-Numpress arrays; an array with no precision term; a time unit given by name w
 accession, or none at all; any vendor binary format.
 
 Never done: intensity conversion, a unit inferred from the chromatogram kind, full schema or
-controlled-vocabulary checking, or reading spectra. Every response repeats the reader scope.
+controlled-vocabulary checking, or reading spectra. `load_chromatogram` and
+`summarise_chromatogram` repeat the reader scope; tools operating on a stored handle retain that
+scope in the handle's provenance and axes.
 
 ## Geometry
 
@@ -66,6 +68,11 @@ Ten metric ids, each with a formula id registered in `SOURCES.md`:
 | `peak_area` | the caller's intensity label plus `·min` |
 | `rsd_replicates` | `%` |
 
+`integrate_peaks` emits `peak_height` and `peak_area` for each measured window.
+`compute_suitability` repeats every per-peak metric (including `peak_area`), adds per-pair metrics
+when pairs are supplied, and lists metrics it could not compute under `not_evaluated`. An empty
+peak table is reported explicitly with every per-peak metric marked not evaluated.
+
 Time is minutes throughout. The reader retains the decoded source time, the three source unit
 attributes and the conversion factor. Intensity labels are opaque strings: retaining one does not
 establish that it is dimensionally correct. `peak_area` requires a minutes grid; that is a stated
@@ -79,8 +86,9 @@ carries that record as `estimator_fixture_tolerance` with `applicability: not-ev
 `applied_bound: null`: no trace is asserted to belong to the studied domain. These bounds are not
 measurement uncertainty and not laboratory acceptance limits.
 
-Every result also carries a provenance record, serialised deterministically: two runs over the same
-input produce byte-identical output.
+Every result also carries a provenance block. The block excluding the sibling `event` run-time
+timestamp is deterministic: two runs over the same input produce byte-identical evidence; the full
+response differs only in `event.timestamp_utc`.
 
 ## MCP surface
 
@@ -97,6 +105,14 @@ Every file-reading tool is confined to `CHROMAMCP_ALLOWED_ROOT`, defaulting to t
 directory. The path is symlink-resolved before the check, so a link that escapes is refused like a
 literal outside path. A source is read once and its `fstat` identity compared before and after, so
 the reported hash and the returned bytes describe the same input.
+
+## Relationship to MSMCP
+
+MSMCP's mzML reader is a spectrum reader; ChromaMCP reads inline mzML `chromatogramList`
+channels, a different mzML subset. MSMCP does not implement system-suitability equations, so
+there is no scientific implementation to duplicate. ChromaMCP keeps its own standard-library plus
+`numpy` chromatogram reader and its own filesystem-boundary module rather than adding a runtime
+dependency on MSMCP.
 
 ## Verification evidence
 

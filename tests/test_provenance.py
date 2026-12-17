@@ -43,7 +43,7 @@ def _sample_record(
         parameters={
             "apex_interpolation": "parabolic_3point",
             "baseline_rule": "linear",
-            "noise_window_factor": 5.0,
+            "noise_window_factor": 20.0,
         },
         metrics=[
             MetricRecord.from_result(plate_number(apex_time=1.0, half_height_width=0.1))
@@ -114,7 +114,7 @@ def test_the_tolerance_basis_is_stated(tmp_path: Path) -> None:
 def test_float_formatting_is_pinned(tmp_path: Path) -> None:
     text = serialise(_sample_record(_input_file(tmp_path)))
     assert '"value": 554.0' in text
-    assert '"noise_window_factor": 5.0' in text
+    assert '"noise_window_factor": 20.0' in text
 
 
 def test_non_finite_floats_stay_valid_json(tmp_path: Path) -> None:

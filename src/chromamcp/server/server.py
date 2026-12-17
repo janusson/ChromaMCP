@@ -363,6 +363,8 @@ def _per_peak(
                     peaks=[peak],
                 )
             )
+        area_row = _as_mapping(_as_mapping(row["measurements"])["area"])
+        out.append(dict(area_row))
     return out
 
 
@@ -633,6 +635,7 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
                 )
         except ChromamcpError as exc:
             raise ToolError(str(exc)) from exc
+        has_peaks = bool(rows)
         not_evaluated: list[dict[str, object]] = [
             {
                 "metric_id": "peak_to_valley",
@@ -647,17 +650,33 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
                 "baseline is unobtainable.",
             },
         ]
-        if void_time is None:
+        if not has_peaks:
+            no_peaks_reason = (
+                "no peaks were measured; supply at least one caller-supplied "
+                "index window to integrate_peaks."
+            )
+            for metric_id in (
+                "plate_number",
+                "symmetry_factor",
+                "peak_height",
+                "peak_area",
+                "capacity_factor",
+            ):
+                not_evaluated.append(
+                    {"metric_id": metric_id, "reason": no_peaks_reason}
+                )
+        elif void_time is None:
             not_evaluated.append(
                 {"metric_id": "capacity_factor", "reason": "supply void_time."}
             )
         if not pairs:
-            not_evaluated.append(
-                {"metric_id": "resolution", "reason": "supply pairs of peak indices."}
+            pair_reason = (
+                "no peaks were measured; supply a peak table and pairs of peak indices."
+                if not has_peaks
+                else "supply pairs of peak indices."
             )
-            not_evaluated.append(
-                {"metric_id": "selectivity", "reason": "supply pairs of peak indices."}
-            )
+            not_evaluated.append({"metric_id": "resolution", "reason": pair_reason})
+            not_evaluated.append({"metric_id": "selectivity", "reason": pair_reason})
         elif void_time is None:
             not_evaluated.append(
                 {"metric_id": "selectivity", "reason": "supply void_time."}

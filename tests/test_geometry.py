@@ -83,6 +83,13 @@ def test_apex_falls_back_to_the_sample_when_not_interpolable() -> None:
     assert apex.time == 1.0
 
 
+def test_separated_equal_maxima_are_refused_as_ambiguous() -> None:
+    time = np.array([0.0, 1.0, 2.0, 3.0, 4.0])
+    intensity = np.array([0.0, 1.0, 0.0, 1.0, 0.0])
+    with pytest.raises(PeakGeometryError, match="more than one separated maximum"):
+        find_apex(time, intensity)
+
+
 def test_find_apex_within_a_window() -> None:
     time = _TIME
     intensity = _gaussian(time, center=0.5, sigma=0.05) + _gaussian(

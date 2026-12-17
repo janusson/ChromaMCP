@@ -133,7 +133,10 @@ def find_apex(
 
     The maximum is refined by three-point parabolic interpolation when it is an
     interior sample and the three points are concave; otherwise the discrete
-    sample maximum is returned with ``interpolated=False``.
+    sample maximum is returned with ``interpolated=False``.  If several samples
+    tie at the maximum, they must form one contiguous run: an adjacent tie (a
+    peak sampled half-way between two samples) remains interpolable, while
+    separated equal maxima make the apex ambiguous and are refused.
     """
     _validate_trace(time, intensity)
     n = int(time.size)
@@ -145,6 +148,13 @@ def find_apex(
     adjusted = intensity if baseline is None else intensity - baseline.values(time)
     section = adjusted[left_index : right + 1]
     index = left_index + int(np.argmax(section))
+    maximum = float(np.max(section))
+    maxima = [left_index + int(offset) for offset in np.flatnonzero(section == maximum)]
+    if len(maxima) > 1 and maxima[-1] - maxima[0] + 1 != len(maxima):
+        raise PeakGeometryError(
+            "the apex window contains more than one separated maximum; supply a "
+            "window that delimits a single peak."
+        )
 
     if left_index < index < right:
         vertex = _parabolic_vertex(

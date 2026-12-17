@@ -61,5 +61,6 @@ ICH Q2(R2) are named as neighbours in `PLAN.md`; neither is a source for a metri
 | Legacy default limits | `k′ > 2`, `RSD ≤ 1 %` (n ≥ 5), `Rs > 2`, `T ≤ 2`, `N > 2000` are the **FDA-recommended** set quoted in vendor literature, not universal acceptance criteria | vendor technical note on automating system-suitability testing (secondary, read 2026-10-11) |
 
 **Consequence for the design:** the default limits above may ship as a *template* in an example
-criteria file, never as a baked-in opinion. The tool judges against the laboratory's own criteria
-file (`M1-BRIEF.md` §6).
+criteria file, never as a baked-in opinion. The laboratory supplies its own criteria file; M1
+parses the file shape described in `docs/criteria-contract.md` and does not evaluate criteria
+(M3).

@@ -646,3 +646,56 @@ def test_axis_units_follow_the_source_through_the_panel(
     panel = _payload(wire.call("compute_suitability", {"peaks": peaks["reference"]}))
     height = next(m for m in panel["metrics"] if m["metric_id"] == "peak_height")
     assert height["unit"] == expected_unit
+
+
+def test_compute_suitability_includes_the_measured_peak_area(
+    wire: _Wire, tmp_path: Path
+) -> None:
+    _loaded, peaks = _two_peak_handles(wire, tmp_path)
+    panel = _payload(
+        wire.call("compute_suitability", {"peaks": str(peaks["reference"])})
+    )
+    areas = [row for row in panel["metrics"] if row["metric_id"] == "peak_area"]
+    assert len(areas) == 2
+    for row in areas:
+        assert row["formula_id"] == "peak_area"
+        assert row["unit"] == "unknown·min"
+        assert row["subject"] in str(row["measurement_id"])
+        assert row["peaks"] == [row["subject"]]
+        assert row["estimator_fixture_tolerance"]["applicability"] == "not-evaluated"
+
+
+def test_an_empty_peak_table_accounts_for_every_per_peak_metric(
+    wire: _Wire, tmp_path: Path
+) -> None:
+    loaded = _payload(wire.call("load_chromatogram", {"path": str(_mzml(tmp_path))}))
+    empty = _payload(
+        wire.call(
+            "integrate_peaks",
+            {
+                "reference": str(loaded["reference"]),
+                "channel": 0,
+                "windows": [],
+            },
+        )
+    )
+    assert empty["n_peaks"] == 0
+    panel = _payload(
+        wire.call("compute_suitability", {"peaks": str(empty["reference"])})
+    )
+    assert panel["metrics"] == []
+    missing = {item["metric_id"]: item["reason"] for item in panel["not_evaluated"]}
+    assert {
+        "plate_number",
+        "symmetry_factor",
+        "peak_height",
+        "peak_area",
+        "capacity_factor",
+        "resolution",
+        "selectivity",
+        "signal_to_noise",
+        "peak_to_valley",
+        "rsd_replicates",
+    } <= set(missing)
+    assert "no peaks were measured" in missing["plate_number"]
+    assert "no peaks were measured" in missing["resolution"]

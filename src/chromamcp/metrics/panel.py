@@ -310,7 +310,9 @@ def peak_to_valley(
     Conventions.  It applies only to an unresolved pair and must not be emitted
     in place of :func:`resolution` (``M1-BRIEF.md`` §3).  The baseline is stated
     by the caller; a sloped baseline under the pair must be reduced to the level
-    the caller is prepared to defend, not left implicit.
+    the caller is prepared to defend, not left implicit.  The valley must lie
+    below both apex heights above that baseline; a valley at or above the minor
+    apex is not a valley between two peaks and is refused.
     """
     for name, value in (
         ("first_apex_intensity", first_apex_intensity),
@@ -335,6 +337,11 @@ def peak_to_valley(
     smaller = min(first_height, second_height)
     if smaller <= 0.0:
         raise MetricInputError("a peak does not rise above the baseline.")
+    if valley_height >= smaller:
+        raise MetricInputError(
+            "the valley height must be below both apex heights above the "
+            "baseline; the supplied observations do not describe two peaks."
+        )
     value = _require_finite_result("peak_to_valley", smaller / valley_height)
     return MetricResult(
         metric_id="peak_to_valley",

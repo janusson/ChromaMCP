@@ -3,8 +3,8 @@
 The blocks are documentation, so this is what keeps them honest: every fenced
 JSON block in ``docs/clients/`` must parse, carry the wrapper key that client
 uses, and launch ``python -m chromamcp.server`` with ``CHROMAMCP_ALLOWED_ROOT``
-set.  It also asserts the one thing ``AGENTS.md`` §9 requires of the tree — that
-there is **no README**.
+set.  It also checks that no README is added inside the package or documentation
+trees; the repository root README, when present, is maintained separately.
 """
 
 from __future__ import annotations
@@ -69,12 +69,11 @@ def test_cursor_records_that_its_schema_is_unverified() -> None:
     assert "not checked in this unit" in text
 
 
-def test_the_repository_has_no_readme_by_design() -> None:
-    """``AGENTS.md`` §9: no README until M4; its absence is not an oversight."""
+def test_no_readme_is_added_inside_package_or_documentation_trees() -> None:
+    """A root README may exist on the default branch; package trees stay README-free."""
     found = sorted(
         path.relative_to(_ROOT).as_posix()
         for tree in (
-            _ROOT,
             _ROOT / "src",
             _ROOT / "tests",
             _ROOT / "docs",
@@ -82,4 +81,4 @@ def test_the_repository_has_no_readme_by_design() -> None:
         )
         for path in tree.glob("README*")
     )
-    assert found == [], f"a README appeared: {found}"
+    assert found == [], f"a README appeared inside a controlled tree: {found}"

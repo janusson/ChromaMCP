@@ -248,6 +248,16 @@ def test_peak_to_valley_rejects_a_valley_at_the_baseline() -> None:
         )
 
 
+def test_peak_to_valley_rejects_a_valley_above_the_minor_apex() -> None:
+    with pytest.raises(MetricInputError, match="valley height must be below"):
+        peak_to_valley(
+            first_apex_intensity=100.0,
+            second_apex_intensity=80.0,
+            valley_intensity=81.0,
+            baseline_intensity=0.0,
+        )
+
+
 def test_peak_area_rejects_an_inverted_window() -> None:
     with pytest.raises(MetricInputError):
         peak_area(

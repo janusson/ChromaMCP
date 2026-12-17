@@ -1,6 +1,6 @@
 """mzML chromatogram reader (W1).
 
-Reads the chromatogram channels of an mzML file — TIC and XIC — into typed
+Reads the chromatogram channels of an mzML file — TIC, XIC and BPC — into typed
 :class:`Chromatogram` objects, using only the standard library and ``numpy``.
 
 **Why a hand-written reader.**  The sibling project MSMCP parses mzML with the
@@ -98,6 +98,7 @@ _ACC_MZ_ARRAY = "MS:1000514"  # m/z array
 _ACC_32BIT_FLOAT = "MS:1000521"  # 32-bit float
 _ACC_64BIT_FLOAT = "MS:1000523"  # 64-bit float
 _ACC_ZLIB = "MS:1000574"  # zlib compression
+_ACC_NO_COMPRESSION = "MS:1000576"  # no compression
 _ACC_SELECTED_ION_MZ = "MS:1000744"  # selected ion m/z
 _ACC_UNIT_MINUTE = "UO:0000031"  # minute
 _ACC_UNIT_SECOND = "UO:0000010"  # second
@@ -396,13 +397,23 @@ def _accessions(elem: ET.Element) -> set[str]:
     }
 
 
-def _to_int_or_none(raw: str | None) -> int | None:
+def _declared_array_length(elem: ET.Element, chromatogram_id: str) -> int | None:
+    raw = elem.get("defaultArrayLength")
     if raw is None:
         return None
-    try:
-        return int(raw)
-    except ValueError:
-        return None
+    lexical = raw.strip()
+    if not lexical or re.fullmatch(r"[+-]?[0-9]+", lexical) is None:
+        raise MalformedFileError(
+            f"Chromatogram '{chromatogram_id}' defaultArrayLength must be a "
+            f"non-negative integer; observed {raw!r}."
+        )
+    declared = int(lexical)
+    if declared < 0:
+        raise MalformedFileError(
+            f"Chromatogram '{chromatogram_id}' defaultArrayLength must be a "
+            f"non-negative integer; observed {raw!r}."
+        )
+    return declared
 
 
 def _check_declared_count(elem: ET.Element, name: str, observed: int) -> None:
@@ -522,6 +533,16 @@ def _decode_binary_data_array(
             "default) and retry."
         )
     array_type = _array_type(accessions)
+    if _ACC_64BIT_FLOAT in accessions and _ACC_32BIT_FLOAT in accessions:
+        raise MalformedFileError(
+            "A chromatogram <binaryDataArray> states both 32-bit and 64-bit "
+            "precision; the element size is ambiguous and is not guessed."
+        )
+    if _ACC_ZLIB in accessions and _ACC_NO_COMPRESSION in accessions:
+        raise MalformedFileError(
+            "A chromatogram <binaryDataArray> states both zlib compression and "
+            "no compression; the payload encoding is ambiguous and is not guessed."
+        )
 
     binary = _child(elem, "binary")
     raw_text = binary.text if binary is not None else None
@@ -568,7 +589,7 @@ def _decode_binary_data_array(
 
 def _parse_chromatogram(elem: ET.Element) -> Chromatogram:
     chromatogram_id = elem.get("id", "")
-    declared = _to_int_or_none(elem.get("defaultArrayLength"))
+    declared = _declared_array_length(elem, chromatogram_id)
 
     if any(_local(child.tag) == "referenceableParamGroupRef" for child in elem.iter()):
         raise UnsupportedFormatError(
