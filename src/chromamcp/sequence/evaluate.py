@@ -44,6 +44,7 @@ from chromamcp.metrics import (
     resolution,
     rsd_replicates,
     selectivity,
+    signal_to_noise,
     symmetry_factor,
 )
 from chromamcp.metrics.result import MetricResult
@@ -76,6 +77,7 @@ _PEAK_METRICS = (
     "peak_area",
     "peak_height",
     "capacity_factor",
+    "signal_to_noise",
 )
 _PAIR_METRICS = ("resolution", "selectivity")
 _REPLICATE_METRICS = frozenset({"peak_area", "peak_height", "retention_time"})
@@ -212,6 +214,12 @@ def _measure_peak(
             "chromatogram_id": chromatogram.id,
         },
         "baseline_rule": BaselineRule.LINEAR.value,
+        "blank_window": None
+        if injection.blank_window is None
+        else {
+            "left_index": injection.blank_window[0],
+            "right_index": injection.blank_window[1],
+        },
     }
     if not 0 <= left < right < chromatogram.n_points:
         return {
@@ -294,6 +302,29 @@ def _measure_peak(
         "symmetry_factor": _metric_dict(symmetry),
     }
     measurement_errors: dict[str, str] = {}
+    if injection.blank_window is None:
+        measurement_errors["signal_to_noise"] = (
+            "blank_window is not supplied for this injection; no blank/noise "
+            "region is inferred."
+        )
+    else:
+        blank_left, blank_right = injection.blank_window
+        if not 0 <= blank_left < blank_right < chromatogram.n_points:
+            measurement_errors["signal_to_noise"] = (
+                f"blank_window [{blank_left}, {blank_right}] is out of range for "
+                f"chromatogram '{chromatogram.id}' with {chromatogram.n_points} points."
+            )
+        else:
+            try:
+                sn = signal_to_noise(
+                    signal_height=height.value,
+                    blank_intensity=chromatogram.intensity[
+                        blank_left : blank_right + 1
+                    ],
+                )
+                measurements["signal_to_noise"] = _metric_dict(sn)
+            except ChromamcpError as exc:
+                measurement_errors["signal_to_noise"] = str(exc)
     if injection.void_time_min is not None:
         try:
             capacity = capacity_factor(
@@ -376,6 +407,9 @@ def _load_injections(
             "replicate_group": injection.replicate_group,
             "roles": list(injection.roles),
             "void_time_min": injection.void_time_min,
+            "blank_window": None
+            if injection.blank_window is None
+            else list(injection.blank_window),
             "peak_windows": [
                 {
                     "name": window.name,
@@ -583,7 +617,7 @@ def _evaluate_criterion_injections(
             "peak_windows": record["peak_windows"],
         }
 
-    if criterion.metric in {"signal_to_noise", "peak_to_valley"}:
+    if criterion.metric == "peak_to_valley":
         for injection in selected:
             results.append(
                 _subject_result(

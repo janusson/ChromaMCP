@@ -40,6 +40,7 @@ _INJECTION_KEYS = frozenset(
         "replicate_group",
         "roles",
         "void_time_min",
+        "blank_window",
         "peak_windows",
     }
 )
@@ -68,6 +69,7 @@ class Injection:
     replicate_group: str
     roles: tuple[str, ...]
     void_time_min: float | None
+    blank_window: tuple[int, int] | None
     peak_windows: tuple[PeakWindow, ...]
 
     def peak(self, name: str) -> PeakWindow | None:
@@ -228,6 +230,7 @@ def _injections(value: object) -> tuple[Injection, ...]:
                 raise SequenceError(
                     f"{where}: 'void_time_min' must be a positive finite number."
                 )
+        blank_window = _blank_window(item.get("blank_window"), where)
         peak_windows = _peak_windows(item.get("peak_windows"), where)
         injections.append(
             Injection(
@@ -238,6 +241,7 @@ def _injections(value: object) -> tuple[Injection, ...]:
                 replicate_group=_text(item, "replicate_group", where),
                 roles=roles,
                 void_time_min=void_time,
+                blank_window=blank_window,
                 peak_windows=peak_windows,
             )
         )
@@ -253,6 +257,43 @@ def _roles(value: object, where: str) -> tuple[str, ...]:
     ):
         raise SequenceError(f"{where}: 'roles' must be a list of non-empty labels.")
     return tuple(value)
+
+
+def _blank_window(value: object, where: str) -> tuple[int, int] | None:
+    if value is None:
+        return None
+    if isinstance(value, list):
+        if len(value) != 2 or any(
+            isinstance(item, bool) or not isinstance(item, int) for item in value
+        ):
+            raise SequenceError(
+                f"{where}: 'blank_window' must be [left_index, right_index] or "
+                "a mapping with left_index/right_index."
+            )
+        left, right = int(value[0]), int(value[1])
+    elif isinstance(value, Mapping):
+        _reject_unknown(
+            value, frozenset({"left_index", "right_index"}), f"{where}.blank_window"
+        )
+        raw_left = value.get("left_index")
+        raw_right = value.get("right_index")
+        if isinstance(raw_left, bool) or not isinstance(raw_left, int):
+            raise SequenceError(f"{where}: blank_window left_index must be an integer.")
+        if isinstance(raw_right, bool) or not isinstance(raw_right, int):
+            raise SequenceError(
+                f"{where}: blank_window right_index must be an integer."
+            )
+        left, right = raw_left, raw_right
+    else:
+        raise SequenceError(
+            f"{where}: 'blank_window' must be [left_index, right_index] or a mapping."
+        )
+    if left < 0 or right <= left:
+        raise SequenceError(
+            f"{where}: blank_window must satisfy 0 <= left_index < right_index; "
+            f"got [{left}, {right}]."
+        )
+    return left, right
 
 
 def _peak_windows(value: object, where: str) -> tuple[PeakWindow, ...]:

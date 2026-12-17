@@ -1,10 +1,10 @@
 # Bounded M3 sequence evaluation
 
-This is the first sequence-assessment capability anticipated by M3. It
-evaluates a defined set of injections against laboratory-supplied criteria and
-stops there: longitudinal trend and drift analysis remain a separate
-assignment. There is no new database, instrument control, automatic outlier
-removal or LLM calculation.
+This is the sequence-assessment layer of M3. It evaluates a defined set of
+injections against laboratory-supplied criteria and preserves the per-injection
+evidence used by the separate bounded longitudinal QC layer documented in
+`docs/longitudinal-qc.md`. There is no new database, instrument control,
+automatic outlier removal or LLM calculation.
 
 ## Sequence-definition YAML
 
@@ -26,6 +26,7 @@ injections:
     replicate_group: sampleA
     roles: [system_suitability_injection]   # explicit labels; never inferred
     void_time_min: 0.5          # optional explicit t0 for k' and selectivity
+    blank_window: [300, 320]    # optional explicit blank region for S/N; never inferred
     peak_windows:
       main:
         left_index: 10
@@ -52,6 +53,13 @@ replicate_statistics:
   existing ChromaMCP mzML ingestion layer. Relative sources resolve against the
   sequence file directory and must stay inside `CHROMAMCP_ALLOWED_ROOT`.
 - `replicate_group` is required for every injection and is never inferred.
+- `void_time_min` is optional and explicit; it is never inferred.
+- `blank_window` is an optional explicit `[left_index, right_index]` pair (or a
+  mapping with `left_index`/`right_index`) naming the blank/noise region used
+  for `signal_to_noise`. The window must satisfy
+  `0 <= left_index < right_index < n_points`; out-of-range windows make S/N
+  `not-evaluated`. When no blank window is supplied, S/N is `not-evaluated`
+  with the reason recorded; no blank region is inferred.
 - Peak windows are explicit index windows; `required` defaults to `true` and
   optional measurements are marked `required: false`.
 - Replicate statistics are requested explicitly per group, named peak and
@@ -65,8 +73,9 @@ replicate_statistics:
   through the explicit window endpoint samples, parabolic apex with documented
   discrete fallback, first-crossing linear-interpolated widths, and trapezoidal
   area over the explicit window. Per-peak metrics are `plate_number`,
-  `symmetry_factor`, `peak_area`, `peak_height`, and `capacity_factor` when an
-  explicit `void_time_min` is supplied.
+  `symmetry_factor`, `peak_area`, `peak_height`, `signal_to_noise` when an
+  explicit `blank_window` is supplied, and `capacity_factor` when an explicit
+  `void_time_min` is supplied.
 - Pair criteria use `between: [peak1, peak2]`; `resolution` uses the harmonised
   half-height coefficient and `selectivity` requires explicit `void_time_min`.
   A reversed observed elution order is `not-evaluated` rather than silently
@@ -114,5 +123,6 @@ YAML path. The response contains:
 - a `summary` with injection statuses, replicate-statistic statuses and
   `pass`/`flag`/`not_evaluated` counts.
 
-The existing seven-tool MCP surface is unchanged; `trend_qc` remains a refusal
-stub for the separate longitudinal assignment.
+The existing seven-tool MCP surface is unchanged; `trend_qc` evaluates the
+separate bounded longitudinal trend definition documented in
+`docs/longitudinal-qc.md`.

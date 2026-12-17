@@ -112,10 +112,10 @@ the smallest shared interface.
 
 ## MCP surface
 
-Seven tools. Five are implemented: `load_chromatogram`, `summarise_chromatogram`, `integrate_peaks`,
-`compute_suitability`, `release_reference`, plus `assess_sequence` for the bounded M3
-sequence evaluation documented in `docs/sequence-evaluation.md`. `trend_qc` remains a refusal
-stub for the separate longitudinal trend assignment.
+Seven tools are implemented: `load_chromatogram`, `summarise_chromatogram`, `integrate_peaks`,
+`compute_suitability`, `release_reference`, `assess_sequence` for the bounded M3
+sequence evaluation documented in `docs/sequence-evaluation.md`, and `trend_qc` for the
+bounded M3 longitudinal QC documented in `docs/longitudinal-qc.md`.
 
 `load_chromatogram` accepts explicit optional reconstruction parameters
 (`reconstruct_from_spectra`, `targets_mz`, `tolerance`, `tolerance_unit`,

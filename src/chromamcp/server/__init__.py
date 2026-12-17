@@ -5,9 +5,9 @@ path (``io``, ``geometry``, ``metrics``, ``criteria``, ``provenance``) stays fre
 of it, so ``AGENTS.md`` §3's boundary is a property the import graph can be
 checked for (``tests/test_hardening.py``).
 
-``assess_sequence`` and ``trend_qc`` are **M3** (``AGENTS.md`` §3): in this unit
-they return an explicit "not implemented in this unit" error and never a
-fabricated result.
+``assess_sequence`` and ``trend_qc`` are bounded **M3** tools (``AGENTS.md`` §3):
+they evaluate explicit sequence and trend definitions against laboratory files
+and return not-evaluated outcomes with reasons rather than fabricated results.
 """
 
 from __future__ import annotations

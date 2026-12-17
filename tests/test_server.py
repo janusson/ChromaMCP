@@ -180,13 +180,13 @@ def test_the_seven_tools_are_registered(wire: _Wire) -> None:
     assert wire.tools() == _TOOLS
 
 
-def test_the_error_text_survives_the_wire(wire: _Wire) -> None:
+def test_the_error_text_survives_the_wire(wire: _Wire, tmp_path: Path) -> None:
     result = wire.call(
         "trend_qc",
-        {"reference": f"{_REF}x:1"},
+        {"reference": str(tmp_path / "missing-trend.yaml")},
     )
     assert result["isError"] is True
-    assert "not implemented in this unit" in _text(result)
+    assert "No such trend file" in _text(result)
 
 
 def test_an_unknown_reference_is_refused_over_the_wire(wire: _Wire) -> None:

@@ -34,9 +34,9 @@ Four rules the code makes explicit:
 
 ``integrate_peaks`` is not a competing integrator (``AGENTS.md`` §3): it measures
 the **caller-supplied** windows through the W2 geometry and detects nothing.
-``trend_qc`` is the remaining M3 longitudinal refusal stub and returns "not
-implemented in this unit"; ``assess_sequence`` evaluates an explicit bounded
-sequence definition against a laboratory criteria file.
+``assess_sequence`` evaluates an explicit bounded sequence definition against a
+laboratory criteria file, and ``trend_qc`` evaluates an explicit longitudinal
+trend definition over those sequence assessments.
 
 ``load_chromatogram`` resolves its path through the **filesystem boundary**
 (``chromamcp.security``) and reads the file **once**, so the hash it reports and
@@ -93,19 +93,17 @@ from chromamcp.provenance import library_versions
 from chromamcp.security import FilesystemPolicy, policy_from_env, resolve_path
 from chromamcp.sequence import evaluate_sequence
 from chromamcp.server.store import ReferenceStore
+from chromamcp.trend import evaluate_trend
 
 __all__ = ["build_server", "main"]
 
 _INSTRUCTIONS = (
     "ChromaMCP measures chromatography — system-suitability metrics, each with "
-    "its cited formula and fixture reference evidence, and bounded sequence "
-    "evaluation against a laboratory's own written criteria.  Every response carries a provenance "
+    "its cited formula and fixture reference evidence, bounded sequence "
+    "evaluation against a laboratory's own written criteria, and deterministic "
+    "longitudinal QC against explicit historical baselines.  Every response carries a provenance "
     "block and every metric names the peak or pair it was measured on.  It "
     "reports measurements, never a verdict on a method."
-)
-_NOT_BUILT = (
-    "{tool} is not implemented in this unit.  Longitudinal trend/drift "
-    "analysis is M3 and returns this explicit error rather than a result."
 )
 _TIMESTAMP_NOTE = "run time, not acquisition time"
 
@@ -870,10 +868,19 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
 
     @server.tool(
         name="trend_qc",
-        description="Not implemented in this unit: trend/drift statistics are M3.",
+        description=(
+            "Evaluate an explicit YAML longitudinal trend definition from a "
+            "declared reference period; reports control-chart, run-rule, "
+            "drift-slope and acceptance evidence without re-baselining."
+        ),
     )
     def trend_qc(reference: str) -> dict[str, object]:
-        raise ToolError(_NOT_BUILT.format(tool="trend_qc"))
+        try:
+            result = evaluate_trend(reference, policy=policy)
+        except ChromamcpError as exc:
+            raise ToolError(str(exc)) from exc
+        result["event"] = _event()
+        return result
 
     @server.tool(
         name="release_reference",

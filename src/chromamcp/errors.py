@@ -25,6 +25,7 @@ __all__ = [
     "ResourceLimitError",
     "SequenceError",
     "SourceChangedError",
+    "TrendError",
     "UnsupportedFormatError",
 ]
 
@@ -79,6 +80,10 @@ class ResourceLimitError(ChromamcpError):
 
 class SequenceError(ChromamcpError):
     """Raised when a sequence definition or sequence evaluation is invalid."""
+
+
+class TrendError(ChromamcpError):
+    """Raised when a trend definition or longitudinal evaluation is invalid."""
 
 
 class ReferenceError(ChromamcpError):

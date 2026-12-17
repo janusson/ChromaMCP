@@ -50,6 +50,18 @@ Ministry of Health, Labour and Welfare PDF (5 930 309 bytes, sha256
 **Anchors for the surrounding vocabulary:** USP 〈1058〉 (analytical instrument qualification) and
 ICH Q2(R2) are named as neighbours in `PLAN.md`; neither is a source for a metric in this panel.
 
+## Longitudinal QC method register (bounded M3 trend layer)
+
+The trend layer computes no new chromatographic metric; it applies the named
+statistical rules below to the observed sequence values. All rules take their
+control baseline only from the explicitly selected `reference_period`.
+
+| Rule id | Method | Equation / decision rule | Source | Status |
+|---|---|---|---|---|
+| `individuals_moving_range_3sigma` | Individuals control chart with moving-range sigma estimate | `MR_i = abs(x_i - x_{i-1})`; `center = mean(baseline)`; `sigma = mean(MR) / 1.128`; `UCL/LCL = center +/- 3*sigma` | NIST/SEMATECH e-Handbook of Statistical Methods, 6.3.2.2 Individuals Control Charts, `https://www.itl.nist.gov/div898/handbook/pmc/section3/pmc322.htm` | transcribed — `1.128` is `d2` for moving-range subgroup size 2 |
+| `run_8_same_side` | Western Electric (WECO) run rule | Flag when 8 consecutive observations ending at the current acquisition order are strictly on one side of the reference-period center line | NIST/SEMATECH e-Handbook of Statistical Methods, 6.3.2 What are the WECO rules for signaling "Out of Control"?, `https://www.itl.nist.gov/div898/handbook/pmc/section3/pmc32.htm` | transcribed — distinguished from Nelson rule 2, which uses nine points, not eight |
+| `least_squares_drift_slope` | Ordinary least-squares linear slope per acquisition order | `slope = sum((order - mean_order)*(value - mean_value)) / sum((order - mean_order)^2)`; flag when `abs(slope) > drift_limit` | NIST/SEMATECH e-Handbook of Statistical Methods, 4.1.4.1 Linear Least Squares Regression, `https://www.itl.nist.gov/div898/handbook/pmd/section1/pmd141.htm` | transcribed — `drift_limit` is supplied by the laboratory, never defaulted |
+
 ## Conventions read from the primary text (2026-10-12)
 
 | Convention | What the text says | Where |

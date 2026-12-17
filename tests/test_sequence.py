@@ -43,8 +43,12 @@ def _write_source(
     impurity_height: float = 0.0,
     chromatogram_id: str = "tic",
     intensity_unit: tuple[str, str] | None = None,
+    blank_values: dict[int, float] | None = None,
 ) -> Path:
     time, intensity = _triangle(main_height, impurity_height)
+    if blank_values is not None:
+        for index, value in blank_values.items():
+            intensity[index] = float(value)
     text = _document(
         [
             _chromatogram(
@@ -93,6 +97,7 @@ def _injection(
     roles: list[str] | None = None,
     void_time_min: float | None = None,
     chromatogram: str = "tic",
+    blank_window: list[int] | dict[str, int] | None = None,
 ) -> dict[str, object]:
     item: dict[str, object] = {
         "id": identity,
@@ -108,6 +113,8 @@ def _injection(
         item["roles"] = roles
     if void_time_min is not None:
         item["void_time_min"] = void_time_min
+    if blank_window is not None:
+        item["blank_window"] = blank_window
     return item
 
 
@@ -562,6 +569,76 @@ def test_missing_optional_and_ambiguous_measurements_are_explicit(
     assert "void_time_min" in str(good_capacity["reason"])
     sn_rows = _find_rows(result, metric_id="signal_to_noise")
     assert sn_rows and all(row["verdict"] == "not-evaluated" for row in sn_rows)
+    assert any("blank_window is not supplied" in str(row["reason"]) for row in sn_rows)
+
+
+def test_explicit_blank_window_enables_signal_to_noise_and_invalid_windows_refuse(
+    tmp_path: Path,
+) -> None:
+    _write_source(
+        tmp_path,
+        "blank.mzML",
+        main_height=10.0,
+        blank_values={7: 0.25, 8: -0.25},
+    )
+    criteria_path = _write_criteria(
+        tmp_path,
+        "SEQ-CRIT",
+        [{"metric": "signal_to_noise", "operator": ">=", "value": 39.9}],
+    )
+    sequence_path = _write_sequence(
+        tmp_path,
+        [
+            _injection(
+                "explicit-blank",
+                1,
+                "blank.mzML",
+                peaks={"main": dict(MAIN_WINDOW)},
+                blank_window={"left_index": 7, "right_index": 8},
+            ),
+            _injection(
+                "out-of-range-blank",
+                2,
+                "blank.mzML",
+                peaks={"main": dict(MAIN_WINDOW)},
+                blank_window=[7, 9],
+            ),
+        ],
+    )
+    result = evaluate_sequence(
+        sequence_path, criteria_path, policy=FilesystemPolicy(tmp_path)
+    )
+    rows = _find_rows(result, metric_id="signal_to_noise")
+    by_subject = {row["subject"]: row for row in rows}
+    measured = by_subject["explicit-blank:main"]
+    assert measured["verdict"] == "pass"
+    assert measured["observed_value"] == pytest.approx(40.0, rel=1e-12)
+    assert measured["observed_unit"] == "dimensionless"
+    assert measured["formula_id"] == "signal_to_noise"
+    out_of_range = by_subject["out-of-range-blank:main"]
+    assert out_of_range["verdict"] == "not-evaluated"
+    assert "out of range" in str(out_of_range["reason"])
+    assert out_of_range["observed_value"] is None
+    # Explicit blank metadata survives in the injection evidence row.
+    injections = {row["id"]: row for row in result["injections"]}
+    assert injections["explicit-blank"]["blank_window"] == [7, 8]
+    assert injections["out-of-range-blank"]["blank_window"] == [7, 9]
+
+    bad_sequence = _write_sequence(
+        tmp_path,
+        [
+            _injection(
+                "bad",
+                1,
+                "blank.mzML",
+                peaks={"main": dict(MAIN_WINDOW)},
+                blank_window=[5, 5],
+            )
+        ],
+        name="bad-blank.yaml",
+    )
+    with pytest.raises(SequenceError, match="blank_window"):
+        load_sequence(bad_sequence)
 
 
 def test_replicate_outliers_missing_counts_and_units_are_not_hidden(
@@ -905,8 +982,10 @@ def test_assess_sequence_installed_mcp_workflow(tmp_path: Path) -> None:
 
     client = _Wire(allowed_root=tmp_path)
     try:
-        refused = client.call("trend_qc", {"reference": "ptr:chrom:chromatograms:x"})
+        refused = client.call(
+            "trend_qc", {"reference": str(tmp_path / "missing-trend.yaml")}
+        )
         assert refused["isError"] is True
-        assert "not implemented in this unit" in _text(refused)
+        assert "No such trend file" in _text(refused)
     finally:
         client.close()
