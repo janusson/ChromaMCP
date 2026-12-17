@@ -2,8 +2,9 @@
 
 The package holds the mzML reader (``io``), the peak geometry (``geometry``), the
 system-suitability panel (``metrics``), the criteria-file contract (``criteria``), the
-provenance record (``provenance``), the filesystem boundary (``security``) and the
-stdio MCP surface (``server``).  The compute path is all of those except ``server``,
+provenance record (``provenance``), the sequence evaluation layer
+(``sequence``), the filesystem boundary (``security``) and the stdio MCP surface
+(``server``).  The compute path is all of those except ``server``,
 which is the one module that imports the ``mcp`` SDK.
 
 The rules that bind this repository live in ``AGENTS.md`` at the repository root, and

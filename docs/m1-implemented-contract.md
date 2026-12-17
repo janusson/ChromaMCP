@@ -113,8 +113,9 @@ the smallest shared interface.
 ## MCP surface
 
 Seven tools. Five are implemented: `load_chromatogram`, `summarise_chromatogram`, `integrate_peaks`,
-`compute_suitability`, `release_reference`. Two are refusal stubs for M3: `assess_sequence` and
-`trend_qc` raise an explicit "not implemented in this unit" rather than returning a number.
+`compute_suitability`, `release_reference`, plus `assess_sequence` for the bounded M3
+sequence evaluation documented in `docs/sequence-evaluation.md`. `trend_qc` remains a refusal
+stub for the separate longitudinal trend assignment.
 
 `load_chromatogram` accepts explicit optional reconstruction parameters
 (`reconstruct_from_spectra`, `targets_mz`, `tolerance`, `tolerance_unit`,
@@ -159,7 +160,8 @@ rather than against the generating parameter.
   says so. A person should check the transcribed rows against a directly obtained copy before any
   claim about method performance leaves this repository.
 - Applicability of any recorded bound to an arbitrary trace is `not-evaluated`.
-- Sequence and trend evaluation are M3 and absent.
+- Bounded sequence evaluation is implemented in `docs/sequence-evaluation.md`;
+  longitudinal trend/drift evaluation remains absent.
 
 Some docstrings cite milestone briefs that are private to the maintainer and are not distributed
 with this repository. Those citations identify an internal decision; they are not documents a

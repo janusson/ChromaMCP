@@ -182,8 +182,8 @@ def test_the_seven_tools_are_registered(wire: _Wire) -> None:
 
 def test_the_error_text_survives_the_wire(wire: _Wire) -> None:
     result = wire.call(
-        "assess_sequence",
-        {"reference": f"{_REF}x:1", "criteria_path": "criteria.yaml"},
+        "trend_qc",
+        {"reference": f"{_REF}x:1"},
     )
     assert result["isError"] is True
     assert "not implemented in this unit" in _text(result)

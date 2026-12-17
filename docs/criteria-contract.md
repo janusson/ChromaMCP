@@ -20,4 +20,6 @@ metric. The A2 repair follows the explicit comment and refuses the ambiguous use
 - The laboratory's written `source` remains required. Parsing does not apply
   the criterion, set a limit, or compute a criteria verdict.
 
-These choices resolve the parse ambiguity for this repair. They do not open M3.
+These choices resolve the parse ambiguity for this repair. The criteria
+package remains parse-only; bounded sequence evaluation is documented in
+`docs/sequence-evaluation.md`.

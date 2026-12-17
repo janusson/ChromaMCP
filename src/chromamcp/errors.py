@@ -23,6 +23,7 @@ __all__ = [
     "PeakGeometryError",
     "ReferenceError",
     "ResourceLimitError",
+    "SequenceError",
     "SourceChangedError",
     "UnsupportedFormatError",
 ]
@@ -74,6 +75,10 @@ class DependencyUnavailableError(ChromamcpError):
 
 class ResourceLimitError(ChromamcpError):
     """Raised when a source or extraction exceeds a configured resource limit."""
+
+
+class SequenceError(ChromamcpError):
+    """Raised when a sequence definition or sequence evaluation is invalid."""
 
 
 class ReferenceError(ChromamcpError):
