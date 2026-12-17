@@ -225,7 +225,12 @@ def _injections(value: object) -> tuple[Injection, ...]:
                 raise SequenceError(
                     f"{where}: 'void_time_min' must be a positive finite number."
                 )
-            void_time = float(void_time)
+            try:
+                void_time = float(void_time)
+            except OverflowError as exc:
+                raise SequenceError(
+                    f"{where}: 'void_time_min' must be a positive finite number."
+                ) from exc
             if not math.isfinite(void_time) or void_time <= 0.0:
                 raise SequenceError(
                     f"{where}: 'void_time_min' must be a positive finite number."

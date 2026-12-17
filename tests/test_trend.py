@@ -41,6 +41,7 @@ def _trace(
     main_width: float = 1.0,
     impurity_width: float = 1.0,
     include_blank: bool = True,
+    blank_pattern: tuple[float, ...] | None = None,
 ) -> list[float]:
     values = [
         _triangle(t, center=main_tr, half_width=main_width, height=main_height)
@@ -50,7 +51,8 @@ def _trace(
         for t in TIME
     ]
     if include_blank:
-        for offset, value in enumerate(BLANK_PATTERN):
+        pattern = BLANK_PATTERN if blank_pattern is None else blank_pattern
+        for offset, value in enumerate(pattern):
             values[BLANK_WINDOW[0] + offset] = value
     return values
 
@@ -67,6 +69,7 @@ def _write_source(
     impurity_width: float = 1.0,
     include_blank: bool = True,
     intensity_unit: tuple[str, str] | None = None,
+    blank_pattern: tuple[float, ...] | None = None,
 ) -> str:
     values = _trace(
         main_height=main_height,
@@ -76,6 +79,7 @@ def _write_source(
         main_width=main_width,
         impurity_width=impurity_width,
         include_blank=include_blank,
+        blank_pattern=blank_pattern,
     )
     text = _document(
         [
@@ -181,6 +185,7 @@ def _simple_observation(
     blank: bool = True,
     replicate_heights: list[float] | None = None,
     replicate_measurements: list[str] | None = None,
+    blank_pattern: tuple[float, ...] | None = None,
 ) -> tuple[str, str]:
     _ensure_criteria(tmp_path, identifier=criteria_identifier, name=criteria_file)
     if replicate_heights is not None:
@@ -233,6 +238,7 @@ def _simple_observation(
         main_width=main_width,
         include_blank=include_blank,
         intensity_unit=intensity_unit,
+        blank_pattern=blank_pattern,
     )
     seq_name = _write_sequence(
         tmp_path,

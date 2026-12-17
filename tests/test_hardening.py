@@ -27,6 +27,7 @@ _VOCABULARY_TARGETS = (
     _ROOT / "TOLERANCES.md",
     *sorted((_ROOT / "src").rglob("*.py")),
     *sorted((_ROOT / "tests").rglob("*.py")),
+    *sorted((_ROOT / "examples").rglob("*.py")),
 )
 
 _RECORD_FIELDS = (
@@ -72,7 +73,15 @@ def _compute_path_files() -> list[Path]:
     """
     package = _ROOT / "src" / "chromamcp"
     files = list(package.glob("*.py"))
-    for name in ("io", "geometry", "metrics", "criteria", "provenance"):
+    for name in (
+        "io",
+        "geometry",
+        "metrics",
+        "criteria",
+        "provenance",
+        "sequence",
+        "trend",
+    ):
         files.extend((package / name).rglob("*.py"))
     return sorted(files)
 

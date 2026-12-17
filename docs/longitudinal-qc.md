@@ -21,6 +21,7 @@ series:
   - id: main-height
     metric: peak_height
     peak: main
+    unit: unknown                       # optional explicit unit expectation
     limits: {lower: 8.0, upper: 11.0}   # laboratory-supplied inclusive bounds
     drift_limit: 0.05                   # laboratory-supplied slope bound
   - id: main-plate
@@ -78,10 +79,20 @@ reference_period:
 - `reference_period.observation_ids` is required and must be non-empty. All
   reference observations must have lower acquisition orders than every
   monitored observation; future observations cannot define the baseline.
+- `unit` is optional. When supplied it names the expected observed unit for
+  the series; reference-period values and monitored observations in a different
+  unit are `not-evaluated` rather than silently compared. Without `unit`, the
+  uniform reference-period unit is used, and a mixed-unit reference period is
+  `not-evaluated`. Declaring `unit` lets explicit `limits` remain evaluable even
+  when the statistical baseline cannot be estimated.
 - `limits` are optional laboratory-supplied inclusive bounds. They are reported
   as `method_acceptance`, separate from historical statistical control. If a
   series has no explicit `limits`, matching sequence criteria are reported as a
-  fallback; the layer never invents a limit.
+  fallback; the layer never invents a limit. A statistical control result never
+  implies a method-acceptance result, and vice versa: an in-control observation
+  can still flag acceptance, and an out-of-control observation can still meet
+  the supplied acceptance limits. Missing or incompatible evidence is reported
+  as `not-evaluated`, never `pass` or `in-control`.
 - `drift_limit` is optional; when present it must be a finite non-negative
   number. When absent, the drift rule is recorded as `not-requested`.
 
@@ -94,15 +105,43 @@ decision.
 
 | Rule id | Domain | Contract |
 |---|---|---|
-| `individuals_moving_range_3sigma` | `historical_statistical_control` | Reference-period mean `x̄`, moving ranges `MR_i = abs(x_i - x_{i-1})`, `sigma = mean(MR) / 1.128`, `center = x̄`, limits `x̄ +/- 3*sigma`. Requires at least two measured reference observations in one unit and one instrument/column/method/sequence-method condition set. Source: NIST/SEMATECH 6.3.2.2. |
-| `run_8_same_side` | `historical_statistical_control` | Flag when 8 consecutive valid observations ending at the current order are strictly above or strictly below the reference-period center line. Missing values, condition changes, unit mismatches and values equal to the center line reset the run. Source: NIST/SEMATECH 6.3.2 WECO rules. |
-| `least_squares_drift_slope` | `historical_statistical_control` | Ordinary least-squares slope of observed value on explicit acquisition order using valid observations seen up to the current order, with at least 3 observations; flag when `abs(slope) > drift_limit`. Source: NIST/SEMATECH 4.1.4.1. |
+| `individuals_moving_range_3sigma` | `historical_statistical_control` | Reference-period mean `x̄`, moving ranges `MR_i = abs(x_i - x_{i-1})` computed only for consecutive integer acquisition orders, `sigma = mean(MR) / 1.128`, `center = x̄`, limits `x̄ +/- 3*sigma`. Requires at least two measured reference observations and at least one consecutive-order pair, in one unit and one instrument/column/method/sequence-method condition set. A value exactly on a limit is inside the limits; values strictly beyond are flagged. Source: NIST/SEMATECH 6.3.2.2. |
+| `run_8_same_side` | `historical_statistical_control` | Flag when 8 consecutive valid observations ending at the current order are strictly above or strictly below the reference-period center line. Missing values, acquisition-order gaps, condition changes, unit mismatches, and values equal to the center line reset the run. Source: NIST/SEMATECH 6.3.2 WECO rules. |
+| `least_squares_drift_slope` | `historical_statistical_control` | Retrospective, sequential expanding-window ordinary least-squares slope of observed value on explicit integer acquisition order using valid observations seen up to and including the current order, with at least 3 observations; flag when `abs(slope) > drift_limit`. It is not a prospective forecast; nonconsecutive order gaps are preserved in `x` so the slope unit is value unit per acquisition order. Source: NIST/SEMATECH 4.1.4.1. |
 
 The baseline is never re-estimated after a condition change or missing
 observation. If the reference period mixes units, mixes
 instrument/column/method conditions, mixes sequence method identities, or
 contains a missing/not-evaluated observation, the baseline is `not-evaluated`
-with a reason and the control rules remain `not-evaluated`.
+with a reason and the control rules remain `not-evaluated`. Reference-period
+order gaps are excluded from moving ranges and reported in
+`baseline.skipped_order_gaps` and `baseline.diagnostics`; a reference period
+with no consecutive-order pair cannot estimate moving-range sigma. A baseline
+with one moving range or zero moving-range spread is reported in
+`baseline.diagnostics.notes`; zero spread collapses the limits to the center
+line and is not hidden. Reference-period outliers are not removed or screened
+automatically (`diagnostics.outlier_screening = "not-evaluated"`).
+
+### Statistical assumptions and limitations
+
+The evidence block carries `provenance.statistical_limitations`:
+
+- **Process stability** is declared by the caller's explicit reference-period
+  selection; the layer does not test that the reference period was stable.
+- **Serial correlation** is `not-evaluated`; the I/MR and OLS formulas assume
+  uncorrelated observations and apply no autocorrelation correction.
+- **Baseline size** has an arithmetic minimum of two measured observations and
+  one consecutive-order moving range; no universal minimum length is asserted,
+  and small or zero-spread baselines carry diagnostics.
+- **False-alarm accumulation** is not corrected across multiple rules, metrics
+  or series; 3-sigma and WECO flags are statistical review triggers.
+- **Drift is retrospective** (expanding window through the current order), not
+  prospective prediction, and never uses future observations.
+- **Causality**: flags report observed statistical patterns only and claim no
+  physical cause.
+- There is no dedicated carryover metric. Blank contamination can only appear
+  through an explicit named peak window or through `signal_to_noise` with an
+  explicit `blank_window`; it is not automatically detected or subtracted.
 
 ## Missing values, condition changes and incompatible units
 
@@ -124,7 +163,7 @@ with a reason and the control rules remain `not-evaluated`.
 inside `CHROMAMCP_ALLOWED_ROOT`. The seven-tool MCP surface is unchanged. The
 response contains:
 
-- `trend` identity, resolved path and SHA-256;
+- `schema_version` (`"1.0"`), `trend` identity, resolved path and SHA-256;
 - `reference_period` observation ids and acquisition orders;
 - chronological `observations` with per-observation sequence/criteria status,
   hashes, conditions and summary;
@@ -138,9 +177,11 @@ response contains:
   applicable and provenance (observation id/order/conditions, sequence and
   criteria paths and SHA-256, sequence method and criteria identity,
   measurement selector/window details);
-- `provenance` with trend SHA-256, sequence/criteria hashes, statistical method
-  register and library versions (no clock inside it), plus sibling `event` with
-  run-time timestamp noting it is not acquisition time.
+- `provenance` with trend SHA-256, sequence/criteria hashes (also populated
+  when a sequence/criteria parse fails), statistical method register,
+  `statistical_limitations`, `decision_domains` and library versions (no clock
+  inside it), plus sibling `event` with run-time timestamp noting it is not
+  acquisition time.
 
 A flagged observation reports observed change only. It is evidence for a
 reviewer and does not claim that a physical cause occurred.
@@ -167,3 +208,6 @@ reviewer and does not claim that a physical cause occurred.
    `.provenance`. Stable series stay `in-control`; abrupt shifts flag the
    individual rule and then the WECO run rule once the run reaches 8; gradual
    drift flags when the chronological slope exceeds the supplied `drift_limit`.
+   A downstream consumer example that reads this payload without recomputing
+   statistics is `examples/consume_trend_qc.py`; interface alignment notes are in
+   `docs/interoperability.md`.

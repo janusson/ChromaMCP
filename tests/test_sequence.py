@@ -960,6 +960,7 @@ def test_assess_sequence_installed_mcp_workflow(tmp_path: Path) -> None:
         payload = _payload(result)
     finally:
         client.close()
+    assert payload["schema_version"] == "1.0"
     assert payload["sequence"]["identifier"] == "SEQ-01"
     assert payload["criteria"]["identifier"] == "MCP-CRIT"
     assert [row["id"] for row in payload["injections"]] == ["inj1", "inj2"]

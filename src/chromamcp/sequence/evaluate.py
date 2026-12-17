@@ -1246,6 +1246,7 @@ def evaluate_sequence(
         },
     }
     return {
+        "schema_version": "1.0",
         "sequence": {
             "identifier": sequence.identifier,
             "method": sequence.method,

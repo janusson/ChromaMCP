@@ -667,6 +667,20 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
             )
         chromatogram = chromatograms[channel]
         time, intensity = chromatogram.time, chromatogram.intensity
+        checked_windows: list[tuple[int, int]] = []
+        for index, window in enumerate(windows):
+            if (
+                len(window) != 2
+                or isinstance(window[0], bool)
+                or isinstance(window[1], bool)
+                or not isinstance(window[0], int)
+                or not isinstance(window[1], int)
+            ):
+                raise ToolError(
+                    f"windows[{index}] must be [left, right] as two integers; "
+                    f"got {window!r}."
+                )
+            checked_windows.append((window[0], window[1]))
         try:
             rows = [
                 _measure(
@@ -677,7 +691,7 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
                     channel=channel,
                     intensity_unit=chromatogram.intensity_unit,
                 )
-                for left, right in windows
+                for left, right in checked_windows
             ]
         except ChromamcpError as exc:
             raise ToolError(str(exc)) from exc

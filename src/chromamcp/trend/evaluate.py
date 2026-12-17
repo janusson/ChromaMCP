@@ -18,6 +18,7 @@ from typing import Any
 
 from chromamcp.errors import (
     ChromamcpError,
+    InaccessiblePathError,
     PathEscapeError,
     TrendError,
 )
@@ -88,13 +89,63 @@ _METHODS: dict[str, dict[str, Any]] = {
         ),
         "formula": (
             "slope = sum((order - mean_order)*(value - mean_value)) / "
-            "sum((order - mean_order)^2); flag when |slope| > drift_limit"
+            "sum((order - mean_order)^2) over valid observations up to the "
+            "current order; flag when |slope| > drift_limit"
         ),
         "parameters": {
             "drift_limit": "series-supplied explicit value",
             "minimum_observations": _DRIFT_MIN_OBSERVATIONS,
+            "evaluation_mode": (
+                "sequential_retrospective_expanding_window_through_current_order"
+            ),
+            "uses_future_observations": False,
+            "order_semantics": (
+                "x is the explicit integer acquisition order; nonconsecutive "
+                "order gaps are preserved, not compressed to observation indices"
+            ),
         },
     },
+}
+
+
+_STATISTICAL_LIMITATIONS: dict[str, str] = {
+    "process_stability": (
+        "Reference-period observations are treated as one stable condition set "
+        "because the caller explicitly selected them; stability is not inferred "
+        "or tested by this layer."
+    ),
+    "serial_correlation": (
+        "not-evaluated: the individuals/moving-range and OLS formulas assume "
+        "uncorrelated observations; no autocorrelation estimate or adjustment "
+        "is applied."
+    ),
+    "baseline_size": (
+        "At least two measured reference observations and at least one "
+        "consecutive-order moving range are required. Single-moving-range and "
+        "zero-sigma baselines are reported in baseline.diagnostics; no universal "
+        "minimum reference-period length is asserted."
+    ),
+    "false_alarm_accumulation": (
+        "Each 3-sigma limit, 8-point WECO rule and drift-slope comparison is "
+        "reported without multiple-comparison or false-alarm correction across "
+        "rules and monitored series."
+    ),
+    "drift_evaluation_mode": (
+        "Sequential/retrospective expanding-window OLS slope from valid "
+        "observations seen up to and including the current acquisition order; "
+        "it is not a prospective forecast and future observations are excluded."
+    ),
+    "acquisition_order": (
+        "Moving ranges use only reference observations with consecutive integer "
+        "acquisition orders; missing/unlisted orders are never treated as "
+        "adjacent. WECO runs reset across order gaps, missing outcomes, "
+        "condition changes and unit mismatches. OLS uses explicit order values "
+        "so nonconsecutive gaps remain meaningful as value change per order."
+    ),
+    "causality": (
+        "Flagged observations report statistical patterns only; no physical "
+        "cause is inferred or claimed."
+    ),
 }
 
 
@@ -104,17 +155,28 @@ def _sha256_bytes(data: bytes) -> str:
 
 def _read_text_hashed(path: Path) -> tuple[str, str]:
     if not path.exists():
-        raise TrendError(f"No such trend file: '{path}'.")
+        raise InaccessiblePathError(f"No such trend file: '{path}'.")
     if not path.is_file():
-        raise TrendError(f"Not a regular file: '{path}'.")
+        raise InaccessiblePathError(f"Not a regular file: '{path}'.")
     try:
         data = path.read_bytes()
     except OSError as exc:
-        raise TrendError(f"Could not read trend file '{path}': {exc}") from exc
+        raise InaccessiblePathError(
+            f"Could not read trend file '{path}': {exc}"
+        ) from exc
     try:
         return data.decode("utf-8"), _sha256_bytes(data)
     except UnicodeDecodeError as exc:
         raise TrendError(f"'{path}' is not valid UTF-8 YAML.") from exc
+
+
+def _sha256_if_regular_file(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    try:
+        return _sha256_bytes(path.read_bytes())
+    except OSError:
+        return None
 
 
 def _relative_path(base_file: Path, raw: str) -> Path:
@@ -249,10 +311,14 @@ def _extract_point(
         if stat.get("status") != "measured":
             base["reason"] = str(stat.get("reason"))
             return base
+        rsd_value = float(stat["rsd_percent"])
+        if not math.isfinite(rsd_value):
+            base["reason"] = "rsd_replicates observed value is non-finite."
+            return base
         base.update(
             {
                 "status": "measured",
-                "value": float(stat["rsd_percent"]),
+                "value": rsd_value,
                 "unit": "%",
                 "formula_id": stat.get("formula_id"),
                 "estimator_fixture_tolerance": stat.get("estimator_fixture_tolerance"),
@@ -329,6 +395,9 @@ def _extract_point(
             )
         except ChromamcpError as exc:
             base["reason"] = str(exc)
+            return base
+        if not math.isfinite(result.value):
+            base["reason"] = "resolution observed value is non-finite."
             return base
         base.update(
             {
@@ -436,6 +505,8 @@ def _estimate_baseline(
         "conditions": None,
         "mean": None,
         "moving_ranges": None,
+        "moving_range_pairs": None,
+        "skipped_order_gaps": None,
         "mean_moving_range": None,
         "d2": _D2,
         "sigma": None,
@@ -443,14 +514,30 @@ def _estimate_baseline(
         "lower_control_limit": None,
         "upper_control_limit": None,
         "sigma_multiplier": _SIGMA_MULTIPLIER,
+        "diagnostics": {
+            "minimum_observations_for_formula": 2,
+            "minimum_moving_ranges_for_formula": 1,
+            "outlier_screening": "not-evaluated",
+            "notes": [],
+        },
         "method": dict(_METHODS["individuals_moving_range_3sigma"]),
     }
     units = {point["unit"] for point in reference_points if point["unit"] is not None}
-    if len(units) == 1:
-        record["unit"] = next(iter(units))
-    elif len(units) > 1:
+    if series.unit is not None:
+        record["unit"] = series.unit
+    if len(units) > 1:
         record["reason"] = f"incompatible units in reference period: {sorted(units)}."
         return record, None, record["unit"]
+    if len(units) == 1:
+        measured_unit = next(iter(units))
+        if series.unit is None:
+            record["unit"] = measured_unit
+        elif measured_unit != series.unit:
+            record["reason"] = (
+                f"reference period unit {measured_unit!r} does not match declared "
+                f"series unit {series.unit!r}."
+            )
+            return record, None, record["unit"]
 
     conditions = {
         (
@@ -526,9 +613,40 @@ def _estimate_baseline(
             record["unit"],
         )
     mean = math.fsum(values) / len(values)
-    moving_ranges = [
-        abs(values[index] - values[index - 1]) for index in range(1, len(values))
-    ]
+    moving_ranges: list[float] = []
+    moving_range_pairs: list[dict[str, Any]] = []
+    skipped_order_gaps: list[dict[str, Any]] = []
+    for index in range(1, len(reference_points)):
+        previous = reference_observations[index - 1]
+        current = reference_observations[index]
+        pair_meta = {
+            "left_observation_id": previous.identifier,
+            "left_order": previous.order,
+            "right_observation_id": current.identifier,
+            "right_order": current.order,
+        }
+        if current.order != previous.order + 1:
+            skipped_order_gaps.append(pair_meta)
+            continue
+        moving_range = abs(values[index] - values[index - 1])
+        moving_ranges.append(moving_range)
+        moving_range_pairs.append({**pair_meta, "moving_range": moving_range})
+    record["moving_range_pairs"] = moving_range_pairs
+    record["skipped_order_gaps"] = skipped_order_gaps
+    if not moving_ranges:
+        record["reason"] = (
+            "reference period has no consecutive-order measured observation pairs; "
+            "moving-range sigma cannot be estimated without treating nonconsecutive "
+            "acquisition orders as adjacent."
+        )
+        return (
+            record,
+            {
+                "condition": condition_tuple,
+                "sequence_method": reference_sequence_method,
+            },
+            record["unit"],
+        )
     mean_moving_range = math.fsum(moving_ranges) / len(moving_ranges)
     sigma = mean_moving_range / _D2
     lower = mean - _SIGMA_MULTIPLIER * sigma
@@ -545,6 +663,33 @@ def _estimate_baseline(
             },
             record["unit"],
         )
+    notes: list[str] = []
+    if len(moving_ranges) == 1:
+        notes.append(
+            "Only one consecutive-order moving range is available; sigma and "
+            "control limits rest on a single pair and are unstable."
+        )
+    if mean_moving_range == 0.0:
+        notes.append(
+            "Moving-range sigma is zero; control limits collapse to the center "
+            "line and any unequal observation is outside the limits."
+        )
+    if skipped_order_gaps:
+        notes.append(
+            "Reference-period acquisition-order gap(s) were excluded from moving "
+            "ranges; nonconsecutive orders were not treated as adjacent."
+        )
+    diagnostics = {
+        "minimum_observations_for_formula": 2,
+        "minimum_moving_ranges_for_formula": 1,
+        "observations_used": len(reference_points),
+        "moving_ranges_used": len(moving_ranges),
+        "single_moving_range": len(moving_ranges) == 1,
+        "zero_moving_range": mean_moving_range == 0.0,
+        "skipped_order_gaps": len(skipped_order_gaps),
+        "outlier_screening": "not-evaluated",
+        "notes": notes,
+    }
     record.update(
         {
             "status": "estimated",
@@ -556,6 +701,7 @@ def _estimate_baseline(
             "center_line": mean,
             "lower_control_limit": lower,
             "upper_control_limit": upper,
+            "diagnostics": diagnostics,
         }
     )
     return (
@@ -638,11 +784,13 @@ def _acceptance_evaluation(
     if point["status"] != "measured":
         acceptance["reason"] = f"observed value unavailable: {point['reason']}"
         return acceptance
-    if not unit_compatible:
-        acceptance["reason"] = incompatible_reason or "incompatible measurement units."
-        return acceptance
     value = float(point["value"])
     if limits_present:
+        if not unit_compatible:
+            acceptance["reason"] = (
+                incompatible_reason or "incompatible measurement units."
+            )
+            return acceptance
         lower = series.lower_limit
         upper = series.upper_limit
         outside_lower = lower is not None and value < lower
@@ -660,6 +808,7 @@ def _acceptance_evaluation(
         acceptance["rule_id"] = "user_defined_limits"
         acceptance["inputs"] = {
             "observed_value": value,
+            "observed_unit": point.get("unit"),
             "lower_limit": lower,
             "upper_limit": upper,
             "bounds": "inclusive",
@@ -690,6 +839,7 @@ def _acceptance_evaluation(
         }
         acceptance["inputs"] = {
             "observed_value": value,
+            "observed_unit": point.get("unit"),
             "criteria": rows,
         }
         return acceptance
@@ -842,6 +992,13 @@ def _evaluate_series(
                 )
             else:
                 side = "above" if value > center_line else "below"
+                reset_reason: str | None = None
+                if run_stack and item.order != run_stack[-1]["order"] + 1:
+                    reset_reason = (
+                        f"acquisition order gap from {run_stack[-1]['order']} to "
+                        f"{item.order}; consecutive run resets."
+                    )
+                    run_stack = []
                 if run_stack and run_stack[-1]["side"] == side:
                     run_stack.append(
                         {
@@ -878,7 +1035,7 @@ def _evaluate_series(
                     )
                 else:
                     run_rule["status"] = "no-flag"
-                    run_rule["reason"] = None
+                    run_rule["reason"] = reset_reason
 
         # Least-squares drift slope rule.
         drift_rule: dict[str, Any] = {
@@ -895,6 +1052,14 @@ def _evaluate_series(
                 "drift_limit": series.drift_limit,
                 "minimum_observations": _DRIFT_MIN_OBSERVATIONS,
                 "slope_unit": "value_unit per acquisition_order",
+                "evaluation_mode": (
+                    "sequential_retrospective_expanding_window_through_current_order"
+                ),
+                "uses_future_observations": False,
+                "order_semantics": (
+                    "x is the explicit integer acquisition order; nonconsecutive "
+                    "order gaps are preserved, not compressed to observation indices"
+                ),
             },
             "method": _METHODS["least_squares_drift_slope"]["method"],
             "source": _METHODS["least_squares_drift_slope"]["source"],
@@ -1029,6 +1194,7 @@ def _evaluate_series(
     return {
         "series_id": series.identifier,
         "metric": series.metric,
+        "declared_unit": series.unit,
         "selector": {
             "peak": series.peak,
             "between": list(series.between) if series.between is not None else None,
@@ -1139,6 +1305,8 @@ def evaluate_trend(
         except ChromamcpError as exc:
             record["reason"] = str(exc)
             record["error_type"] = type(exc).__name__
+            record["sequence_sha256"] = _sha256_if_regular_file(sequence_path)
+            record["criteria_sha256"] = _sha256_if_regular_file(criteria_path)
             sequence_results[observation.identifier] = None
             observation_records[observation.identifier] = record
             continue
@@ -1188,8 +1356,23 @@ def evaluate_trend(
             observation_records[item.identifier] for item in trend.observations
         ],
         "statistical_methods": _METHODS,
+        "statistical_limitations": _STATISTICAL_LIMITATIONS,
         "library_versions": asdict(library_versions()),
         "measurement_uncertainty": "not-evaluated",
+        "decision_domains": {
+            "historical_statistical_control": (
+                "Historical control limits, WECO run and drift rules from the "
+                "declared reference period and observations seen up to each order."
+            ),
+            "method_acceptance": (
+                "Laboratory-supplied series limits or matching sequence criteria; "
+                "reported independently of historical statistical control."
+            ),
+            "independence_note": (
+                "A finding in one domain does not imply a finding in the other; "
+                "no combined pass/fail verdict is produced."
+            ),
+        },
         "control_rule_vocabulary": {
             "flag": "statistical control rule flagged the observation",
             "no-flag": "rule evaluated and did not flag the observation",
@@ -1208,11 +1391,26 @@ def evaluate_trend(
         "series_with_flags": sum(
             1 for row in series_results if row["summary"]["observations_with_flags"] > 0
         ),
+        "series_with_control_outside": sum(
+            1 for row in series_results if row["summary"]["control_outside"] > 0
+        ),
+        "series_with_control_not_evaluated": sum(
+            1 for row in series_results if row["summary"]["control_not_evaluated"] > 0
+        ),
+        "series_with_acceptance_flag": sum(
+            1 for row in series_results if row["summary"]["acceptance_flag"] > 0
+        ),
+        "series_with_acceptance_not_evaluated": sum(
+            1
+            for row in series_results
+            if row["summary"]["acceptance_not_evaluated"] > 0
+        ),
         "flagged_observations": sum(
             row["summary"]["observations_with_flags"] for row in series_results
         ),
     }
     return {
+        "schema_version": "1.0",
         "trend": {
             "identifier": trend.identifier,
             "path": str(resolved_trend),

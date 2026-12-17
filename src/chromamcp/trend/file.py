@@ -54,6 +54,7 @@ _SERIES_KEYS = frozenset(
         "injection",
         "replicate_group",
         "measurement",
+        "unit",
         "limits",
         "drift_limit",
     }
@@ -75,6 +76,7 @@ class SeriesDefinition:
     injection: str | None = None
     replicate_group: str | None = None
     measurement: str | None = None
+    unit: str | None = None
     lower_limit: float | None = None
     upper_limit: float | None = None
     drift_limit: float | None = None
@@ -233,6 +235,7 @@ def _series(value: object) -> tuple[SeriesDefinition, ...]:
         injection = _optional_text(item, "injection", where)
         replicate_group = _optional_text(item, "replicate_group", where)
         measurement = _optional_text(item, "measurement", where)
+        unit = _optional_text(item, "unit", where)
         between: tuple[str, str] | None = None
         if metric == "resolution":
             raw_between = item.get("between")
@@ -281,7 +284,12 @@ def _series(value: object) -> tuple[SeriesDefinition, ...]:
                 raise TrendError(
                     f"{where}: 'drift_limit' must be a non-negative finite number."
                 )
-            drift_limit = float(drift_limit)
+            try:
+                drift_limit = float(drift_limit)
+            except OverflowError as exc:
+                raise TrendError(
+                    f"{where}: 'drift_limit' must be a non-negative finite number."
+                ) from exc
             if not math.isfinite(drift_limit) or drift_limit < 0.0:
                 raise TrendError(
                     f"{where}: 'drift_limit' must be a non-negative finite number."
@@ -295,6 +303,7 @@ def _series(value: object) -> tuple[SeriesDefinition, ...]:
                 injection=injection,
                 replicate_group=replicate_group,
                 measurement=measurement,
+                unit=unit,
                 lower_limit=lower,
                 upper_limit=upper,
                 drift_limit=drift_limit,
@@ -320,7 +329,12 @@ def _limits(value: object, where: str) -> tuple[float | None, float | None]:
             continue
         if isinstance(raw, bool) or not isinstance(raw, (int, float)):
             raise TrendError(f"{where}: limits.{label} must be a finite number.")
-        number = float(raw)
+        try:
+            number = float(raw)
+        except OverflowError as exc:
+            raise TrendError(
+                f"{where}: limits.{label} must be a finite number."
+            ) from exc
         if not math.isfinite(number):
             raise TrendError(f"{where}: limits.{label} must be a finite number.")
         parsed.append(number)

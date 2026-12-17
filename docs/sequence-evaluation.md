@@ -55,8 +55,8 @@ replicate_statistics:
 - `replicate_group` is required for every injection and is never inferred.
 - `void_time_min` is optional and explicit; it is never inferred.
 - `blank_window` is an optional explicit `[left_index, right_index]` pair (or a
-  mapping with `left_index`/`right_index`) naming the blank/noise region used
-  for `signal_to_noise`. The window must satisfy
+  mapping with `left_index`/`right_index`) naming an **inclusive** blank/noise
+  region used for `signal_to_noise`. The window must satisfy
   `0 <= left_index < right_index < n_points`; out-of-range windows make S/N
   `not-evaluated`. When no blank window is supplied, S/N is `not-evaluated`
   with the reason recorded; no blank region is inferred.
@@ -110,8 +110,8 @@ replicate_statistics:
 arguments are paths inside `CHROMAMCP_ALLOWED_ROOT`; `reference` is the sequence
 YAML path. The response contains:
 
-- `sequence`, `criteria`, ordered `injections`, `replicate_statistics` and
-  `criteria_evaluations`;
+- `schema_version` (`"1.0"`), `sequence`, `criteria`, ordered `injections`,
+  `replicate_statistics` and `criteria_evaluations`;
 - per-result subject, criterion index/operator/limit, observed unrounded value,
   unit, formula id, measurement tolerance metadata, verdict, reason and a
   provenance block naming the injection, source path/SHA-256, chromatogram id,
