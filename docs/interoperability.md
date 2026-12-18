@@ -45,10 +45,11 @@ was modified and no private MassPilot implementation detail is reproduced.
    are explicit labels; ChromaMCP does not parse run/sample/instrument metadata
    from arbitrary vendor files. A future bridge must supply and hash those
    upstream records rather than infer them here.
-6. **Schema versioning is new and partial.** Sequence and trend responses now
-   publish `schema_version: "1.0"`; older M1 MCP tool outputs do not carry a
-   version field. A bridge should pin the tool response shape it consumes and
-   reject unsupported versions.
+6. **Schema versioning is explicit.** All seven MCP tool responses now publish
+   top-level `schema_version: "1.0"` (sequence/trend evaluators also publish it
+   directly). A bridge should pin the schema version it consumes and reject
+   unsupported versions; field additions remain backward-compatible within a
+   major version.
 7. **No sibling dependency or circular import.** ChromaMCP core depends only on
    its released runtime dependencies; the optional MSMCP adapter is an explicit
    `interop` extra. Exchange happens through files/JSON or MCP, not by importing
@@ -56,7 +57,7 @@ was modified and no private MassPilot implementation detail is reproduced.
 
 ## Narrow backward-compatible improvements made here
 
-- Sequence and trend responses include deterministic `schema_version: "1.0"`.
+- All seven MCP tool responses include deterministic `schema_version: "1.0"`.
 - Trend series accept an optional explicit `unit`; baseline diagnostics,
   statistical limitations and decision-domain metadata are additive fields.
 - Failed per-observation sequence/criteria evaluation retains available file
@@ -80,7 +81,8 @@ python examples/consume_trend_qc.py - < trend-result.json
 ```
 
 The output has `source`, `decision_domains`, `findings` (one record per observed
-series/observation and domain), and the original summary. Each finding carries
+series/observation and domain), and the original summary. A focused consumer
+handoff is in `docs/masspilot-handoff.md`. Each finding carries
 the existing status, rule reasons, parameters/inputs, and observation/sequence/
 criteria provenance. The consumer recomputes no control limits, moving ranges,
 run lengths, drift slopes, or acceptance comparisons.

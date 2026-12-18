@@ -115,7 +115,8 @@ the smallest shared interface.
 Seven tools are implemented: `load_chromatogram`, `summarise_chromatogram`, `integrate_peaks`,
 `compute_suitability`, `release_reference`, `assess_sequence` for the bounded M3
 sequence evaluation documented in `docs/sequence-evaluation.md`, and `trend_qc` for the
-bounded M3 longitudinal QC documented in `docs/longitudinal-qc.md`.
+bounded M3 longitudinal QC documented in `docs/longitudinal-qc.md`. Every tool response
+publishes top-level `schema_version: "1.0"`.
 
 `load_chromatogram` accepts explicit optional reconstruction parameters
 (`reconstruct_from_spectra`, `targets_mz`, `tolerance`, `tolerance_unit`,

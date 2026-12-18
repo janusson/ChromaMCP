@@ -15,6 +15,7 @@ from pathlib import Path
 
 import yaml
 
+from chromamcp import MAX_EXACT_ACQUISITION_ORDER
 from chromamcp.errors import InaccessiblePathError, SequenceError
 
 __all__ = [
@@ -209,9 +210,15 @@ def _injections(value: object) -> tuple[Injection, ...]:
             raise SequenceError(f"{where}: duplicate injection id {identity!r}.")
         identities.add(identity)
         order = item.get("order")
-        if isinstance(order, bool) or not isinstance(order, int) or order < 0:
+        if (
+            isinstance(order, bool)
+            or not isinstance(order, int)
+            or order < 0
+            or order > MAX_EXACT_ACQUISITION_ORDER
+        ):
             raise SequenceError(
-                f"{where}: 'order' must be a non-negative integer; got {order!r}."
+                f"{where}: 'order' must be an integer in "
+                f"0..{MAX_EXACT_ACQUISITION_ORDER}; got {order!r}."
             )
         if order in orders:
             raise SequenceError(

@@ -57,7 +57,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from numpy.typing import NDArray
 
-from chromamcp import __version__
+from chromamcp import EVIDENCE_SCHEMA_VERSION, __version__
 from chromamcp.errors import ChromamcpError
 from chromamcp.geometry import (
     Baseline,
@@ -576,6 +576,7 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
             key=_content_key(*key_parts),
         )
         return {
+            "schema_version": EVIDENCE_SCHEMA_VERSION,
             "reference": reference,
             "reader_scope": scope,
             "backend": {"name": reader, "version": backend_version},
@@ -615,6 +616,7 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
             if item.n_points
         ]
         return {
+            "schema_version": EVIDENCE_SCHEMA_VERSION,
             "reference": reference,
             "reader_scope": payload.get("reader_scope", reader_scope()),
             "backend": {
@@ -727,6 +729,7 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
             ),
         )
         return {
+            "schema_version": EVIDENCE_SCHEMA_VERSION,
             "reference": peaks_ref,
             "n_peaks": len(rows),
             "channel": channel,
@@ -836,6 +839,7 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
                 {"metric_id": "rsd_replicates", "reason": "supply replicate_areas."}
             )
         return {
+            "schema_version": EVIDENCE_SCHEMA_VERSION,
             "peaks": peaks,
             "n_peaks": len(rows),
             "metrics": metrics,
@@ -877,6 +881,7 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
             )
         except ChromamcpError as exc:
             raise ToolError(str(exc)) from exc
+        result["schema_version"] = EVIDENCE_SCHEMA_VERSION
         result["event"] = _event()
         return result
 
@@ -893,6 +898,7 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
             result = evaluate_trend(reference, policy=policy)
         except ChromamcpError as exc:
             raise ToolError(str(exc)) from exc
+        result["schema_version"] = EVIDENCE_SCHEMA_VERSION
         result["event"] = _event()
         return result
 
@@ -905,7 +911,12 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
             store.release(reference)
         except ChromamcpError as exc:
             raise ToolError(str(exc)) from exc
-        return {"reference": reference, "released": True, "event": _event()}
+        return {
+            "schema_version": EVIDENCE_SCHEMA_VERSION,
+            "reference": reference,
+            "released": True,
+            "event": _event(),
+        }
 
     return server
 

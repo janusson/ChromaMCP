@@ -47,8 +47,8 @@ replicate_statistics:
     measurements: [peak_area, peak_height, retention_time]
 ```
 
-- Injection identity and `order` are explicit and unique; results are ordered by
-  acquisition order.
+- Injection identity and `order` are explicit and unique, with `order` an
+  integer in `0..2^53-1`; results are ordered by acquisition order.
 - `source` and `chromatogram` identify the file and channel read through the
   existing ChromaMCP mzML ingestion layer. Relative sources resolve against the
   sequence file directory and must stay inside `CHROMAMCP_ALLOWED_ROOT`.

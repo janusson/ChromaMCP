@@ -15,6 +15,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from chromamcp import EVIDENCE_SCHEMA_VERSION
 from chromamcp.criteria import CriteriaFile, Criterion, parse_criteria
 from chromamcp.errors import (
     ChromamcpError,
@@ -1246,7 +1247,7 @@ def evaluate_sequence(
         },
     }
     return {
-        "schema_version": "1.0",
+        "schema_version": EVIDENCE_SCHEMA_VERSION,
         "sequence": {
             "identifier": sequence.identifier,
             "method": sequence.method,

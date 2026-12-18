@@ -215,6 +215,7 @@ def test_load_summarise_release_round_trip(wire: _Wire, tmp_path: Path) -> None:
     loaded = _payload(wire.call("load_chromatogram", {"path": str(_mzml(tmp_path))}))
     reference = str(loaded["reference"])
     assert reference.startswith(_REF)
+    assert loaded["schema_version"] == "1.0"
     assert loaded["n_channels"] == 1
     assert str(loaded["channels"][0]["kind"]) == "tic"
     reader_scope = loaded["reader_scope"]
@@ -222,10 +223,12 @@ def test_load_summarise_release_round_trip(wire: _Wire, tmp_path: Path) -> None:
     assert "referenceableParamGroupRef terms" in reader_scope["omissions"]
 
     summary = _payload(wire.call("summarise_chromatogram", {"reference": reference}))
+    assert summary["schema_version"] == "1.0"
     assert summary["n_points_total"] == 400
     assert summary["reader_scope"] == reader_scope
 
     released = _payload(wire.call("release_reference", {"reference": reference}))
+    assert released["schema_version"] == "1.0"
     assert released["released"] is True
 
     after = wire.call("summarise_chromatogram", {"reference": reference})
@@ -277,12 +280,14 @@ def test_metric_values_carry_their_formula_and_tolerance(
             },
         )
     )
+    assert peaks["schema_version"] == "1.0"
     assert peaks["n_peaks"] == 1
     assert str(peaks["reference"]).startswith(_REF)
 
     panel = _payload(
         wire.call("compute_suitability", {"peaks": str(peaks["reference"])})
     )
+    assert panel["schema_version"] == "1.0"
     metrics = panel["metrics"]
     assert isinstance(metrics, list) and metrics
     for metric in metrics:

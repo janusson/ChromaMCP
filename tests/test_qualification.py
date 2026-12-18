@@ -1408,6 +1408,11 @@ reference_period:
 """
     with pytest.raises(TrendError, match="finite number"):
         parse_trend(bad_limit)
+    bad_order_trend = bad_trend.replace(str(huge), "0.05").replace(
+        "order: 1", f"order: {huge}"
+    )
+    with pytest.raises(TrendError, match="integer in 0\\.\\.9007199254740991"):
+        parse_trend(bad_order_trend)
     for bad_value, match in ((".nan", "finite"), (".inf", "finite")):
         nonfinite_trend = f"""
 trend: T-1
@@ -1461,6 +1466,11 @@ injections:
 """
     with pytest.raises(SequenceError, match="positive finite number"):
         parse_sequence(bad_sequence)
+    bad_order_sequence = bad_sequence.replace(
+        f"void_time_min: {huge}", "void_time_min: 0.5"
+    ).replace("order: 1", f"order: {huge}")
+    with pytest.raises(SequenceError, match="integer in 0\\.\\.9007199254740991"):
+        parse_sequence(bad_order_sequence)
     for bad_value in (".nan", ".inf", "-.inf"):
         nonfinite_sequence = bad_sequence.replace(str(huge), bad_value)
         with pytest.raises(SequenceError, match="positive finite number"):

@@ -16,6 +16,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from chromamcp import EVIDENCE_SCHEMA_VERSION
 from chromamcp.errors import (
     ChromamcpError,
     InaccessiblePathError,
@@ -612,7 +613,15 @@ def _estimate_baseline(
             },
             record["unit"],
         )
-    mean = math.fsum(values) / len(values)
+    context = {
+        "condition": condition_tuple,
+        "sequence_method": reference_sequence_method,
+    }
+    try:
+        mean = math.fsum(values) / len(values)
+    except OverflowError:
+        record["reason"] = "baseline arithmetic overflowed float64."
+        return record, context, record["unit"]
     moving_ranges: list[float] = []
     moving_range_pairs: list[dict[str, Any]] = []
     skipped_order_gaps: list[dict[str, Any]] = []
@@ -647,10 +656,14 @@ def _estimate_baseline(
             },
             record["unit"],
         )
-    mean_moving_range = math.fsum(moving_ranges) / len(moving_ranges)
-    sigma = mean_moving_range / _D2
-    lower = mean - _SIGMA_MULTIPLIER * sigma
-    upper = mean + _SIGMA_MULTIPLIER * sigma
+    try:
+        mean_moving_range = math.fsum(moving_ranges) / len(moving_ranges)
+        sigma = mean_moving_range / _D2
+        lower = mean - _SIGMA_MULTIPLIER * sigma
+        upper = mean + _SIGMA_MULTIPLIER * sigma
+    except OverflowError:
+        record["reason"] = "baseline arithmetic overflowed float64."
+        return record, context, record["unit"]
     if not all(
         math.isfinite(item) for item in (mean, mean_moving_range, sigma, lower, upper)
     ):
@@ -1098,13 +1111,24 @@ def _evaluate_series(
                 else:
                     xs = [entry["order"] for entry in drift_points]
                     ys = [entry["value"] for entry in drift_points]
-                    x_mean = math.fsum(xs) / len(xs)
-                    y_mean = math.fsum(ys) / len(ys)
-                    sxx = math.fsum((x - x_mean) ** 2 for x in xs)
-                    sxy = math.fsum(
-                        (x - x_mean) * (y - y_mean) for x, y in zip(xs, ys, strict=True)
-                    )
-                    if sxx <= 0.0:
+                    overflow = False
+                    try:
+                        x_mean = math.fsum(xs) / len(xs)
+                        y_mean = math.fsum(ys) / len(ys)
+                        sxx = math.fsum((x - x_mean) ** 2 for x in xs)
+                        sxy = math.fsum(
+                            (x - x_mean) * (y - y_mean)
+                            for x, y in zip(xs, ys, strict=True)
+                        )
+                    except OverflowError:
+                        overflow = True
+                        x_mean = y_mean = sxx = sxy = 0.0
+                    if overflow:
+                        drift_rule["status"] = "not-evaluated"
+                        drift_rule["reason"] = (
+                            "drift slope arithmetic overflowed float64."
+                        )
+                    elif sxx <= 0.0:
                         drift_rule["status"] = "not-evaluated"
                         drift_rule["reason"] = "acquisition orders have no variance."
                     else:
@@ -1410,7 +1434,7 @@ def evaluate_trend(
         ),
     }
     return {
-        "schema_version": "1.0",
+        "schema_version": EVIDENCE_SCHEMA_VERSION,
         "trend": {
             "identifier": trend.identifier,
             "path": str(resolved_trend),

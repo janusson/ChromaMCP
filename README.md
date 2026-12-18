@@ -1,41 +1,48 @@
 # ChromaMCP
 
-> **Default-branch status: specification only.** The default branch contains no
-> implementation. An initial M1 implementation candidate is under
-> [draft review in PR #1](https://github.com/janusson/ChromaMCP/pull/1); it has not
-> been released.
+> **Status: bounded M1–M3 implementation candidate on `main`; no package release or tag has been published.** The repository contains a working local stdio MCP server for mzML chromatogram ingestion, cited chromatographic metrics, bounded sequence evaluation and bounded longitudinal QC. It is not a released product, and it makes no claim of fitness for a regulated decision or established analytical-method performance.
 
-An MCP server intended to give AI clients chromatographic domain tools — so that a
-question about a method, a system, or a procedure resolves against a named clause rather
-than a plausible-sounding paragraph.
+An MCP server intended to give AI clients chromatographic domain tools — so that a question about a method, a system, or a procedure resolves against a named source and explicit evidence rather than a plausible-sounding paragraph.
 
-## Intended scope
+## What is implemented
 
-| Area | Governing documents |
+| Capability | Contract |
 | --- | --- |
-| System suitability | USP `<621>` |
-| Analytical instrument qualification | USP `<1058>` |
-| Analytical procedure validation | ICH Q2(R2) |
-| Analytical procedure development and lifecycle | ICH Q14 |
+| mzML chromatogram ingestion | Inline TIC/XIC/BPC channels with explicit units, 32/64-bit float arrays, zlib, one-read source SHA-256; indexedmzML, vendor formats and unimplemented features are refused with a reason |
+| Peak geometry and suitability panel | Explicit linear baseline, three-point parabolic apex with documented fallback, first-crossing widths, cited formulas in `SOURCES.md` and derived fixture bounds in `TOLERANCES.md` |
+| Criteria contract | Strict YAML parsing for laboratory-supplied limits; no default acceptance limits |
+| Bounded sequence evaluation | Explicit injections, peak windows, replicate statistics and pass/flag/not-evaluated verdicts with provenance (`docs/sequence-evaluation.md`) |
+| Bounded longitudinal QC | Explicit reference period, individuals/moving-range historical limits, 8-point WECO run rule, retrospective OLS drift slope, separate method acceptance, explicit missing/condition/unit handling (`docs/longitudinal-qc.md`) |
+| Optional MSMCP adapter | Spectrum-derived TIC/BPC/XIC through released `msmcp>=1.0.3,<2` with explicit reconstruction origin (`docs/msmcp-interop.md`) |
+| Interoperability | Versioned evidence payloads, deterministic provenance, downstream JSON consumer example and public interface comparison (`docs/interoperability.md`, `docs/masspilot-handoff.md`) |
+
+Seven MCP tools are exposed over **stdio only**: `load_chromatogram`, `summarise_chromatogram`, `integrate_peaks`, `compute_suitability`, `assess_sequence`, `trend_qc` and `release_reference`.
 
 ## What it is not
 
-- Not an instrument control layer.
-- Not a validated system, and no claim of fitness for a regulated decision.
-- Not a substitute for a qualified person's judgement, the laboratory's own SOPs, or
-  the current text of the standards it references.
+- Not an instrument control layer or an automated corrective-action engine.
+- Not a system with established fitness for a regulated decision.
+- Not a substitute for a qualified person's judgement, the laboratory's own SOPs, or the current controlled text of the standards it references.
+- Not a peak picker or a competing integrator: `integrate_peaks` measures caller-supplied windows and detects nothing.
+- Not a database, dashboard, hosted service, release package or LLM calculation path.
 
-Regulatory interpretation depends on the controlled copy of the text and on a qualified
-reviewer. Tooling can make the reasoning traceable; it cannot make the decision.
+## Status and evidence boundary
 
-## Status
+- **Synthetic qualification** is the gate: deterministic synthetic chromatograms, analytic expectations, independent numerical oracles, and an over-the-wire MCP workflow suite.
+- **Experimental measurement evidence** is recorded in `notes/experimental-qualification.md` for authorized external datasets kept outside the repository; it documents dataset identifiers, licences, checksums, conventions and limitations. Synthetic data is never presented as experimental evidence.
+- **Longitudinal experimental evidence** is bounded to a documented experimental QC series where available; absence of suitable open longitudinal data is recorded as a limitation rather than filled with synthetic claims.
+- **No release has been published.** Version `0.0.1` is the package version in this repository, not a release tag.
 
-The draft M1 candidate describes mzML chromatogram ingestion, system-suitability
-metrics with recorded formula sources, result provenance, and a stdio MCP interface.
-These are proposed capabilities under review, not released or independently
-validated software. Follow the draft pull request for the implementation scope and
-qualification evidence. Nothing on the default branch should be depended on as an
-executable tool.
+## Development and verification
+
+```sh
+uv sync --extra dev --locked
+make check
+```
+
+`make check` runs the same gate as CI: `ruff format --check`, `ruff check`, `mypy`, `basedpyright` and `pytest`. An isolated installed-wheel smoke check is described in `docs/m1-implemented-contract.md` and `docs/interoperability.md`.
+
+Engineering and maintenance rules live in `AGENTS.md`. Scientific claim limits are governed by `SOURCES.md` and `TOLERANCES.md`.
 
 ## Licence
 

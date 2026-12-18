@@ -65,6 +65,10 @@ reference_period:
   observation_ids: [run-01, run-02, run-03, run-04, run-05]
 ```
 
+- Observation `order` is an explicit non-negative integer in the exact IEEE-754 /
+  JSON safe range `0..2^53-1`; orders are unique and chronological. Larger
+  integers are refused because they cannot be represented exactly in float64
+  slope arithmetic.
 - Monitored metrics are `retention_time`, `peak_area`, `peak_height`,
   `plate_number`, `resolution`, `symmetry_factor`, `signal_to_noise` and
   `rsd_replicates`.
