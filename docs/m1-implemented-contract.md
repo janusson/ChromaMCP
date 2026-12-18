@@ -1,0 +1,169 @@
+# M1 — the implemented contract
+
+This is a map of what the M1 milestone implements, what it refuses, and what it does not yet
+measure. It is deliberately short: the authoritative statements live in the registers below, and
+nothing here restates them.
+
+| Question | Authority |
+|---|---|
+| What the project must never claim, and the v0.1 scope table | `AGENTS.md` §1–§3 |
+| The equation behind each metric, and its source | `SOURCES.md` |
+| The measured basis for each fixture bound | `TOLERANCES.md` |
+| The mzML subset, and the unit rules | `docs/axis-units.md` |
+| The criteria-file shape | `docs/criteria-contract.md` |
+| Client configuration | `docs/clients/` |
+
+## What M1 is
+
+A stdio MCP server that reads mzML chromatogram channels, measures peak geometry, and reports a
+system-suitability panel in which every number carries the formula id it was computed from, the
+source that formula was transcribed from, and the baseline it was measured against. The compute
+path contains no LLM: `server/` is the only package that imports the MCP SDK.
+
+## Scope
+
+| In M1 | Not in M1 |
+|---|---|
+| mzML chromatogram ingestion (TIC, XIC, BPC) | Vendor raw formats — refused with a conversion instruction |
+| Optional bounded adapter to released MSMCP for spectrum-derived TIC/BPC/XIC with explicit stored/reconstructed origin | Native chromatogramList in the adapter; referenceable parameter-group resolution; unreleased upstream branches |
+| Pure metric functions with cited formula ids | Peak detection or integration as a feature |
+| Synthetic fixtures with analytic ground truth | Sequence evaluation, drift and trend logic (M3) |
+| Criteria-file parse and validate only | Criteria evaluation (M3) |
+| One provenance record per result | Network transport, web UI, instrument control |
+
+## Ingestion: supported, refused, never done
+
+Supported: inline `binaryDataArray` content for TIC (`MS:1000235`), XIC (`MS:1000627`) and BPC
+(`MS:1000628`); 32- and 64-bit precision; zlib compression; an explicit time `unitAccession`
+(second or minute); declared `count` attributes checked against the child elements.
+
+Refused, each with a reason: the `indexedmzML` wrapper; `referenceableParamGroupRef` terms;
+MS-Numpress arrays; an array with no precision term; a time unit given by name without an
+accession, or none at all; any vendor binary format.
+
+Never done by the native reader: intensity conversion, a unit inferred from the chromatogram kind,
+full schema or controlled-vocabulary checking, or reading spectra. The optional bounded MSMCP
+adapter reconstructs TIC/BPC/XIC from spectra only when explicitly requested; it refuses referenceable
+parameter groups, missing precision, missing or name-only units and mixed units. `load_chromatogram`
+and `summarise_chromatogram` repeat the relevant backend reader scope; tools operating on a stored
+handle retain that scope in the handle's provenance and axes.
+
+## Geometry
+
+An apex is the three-point parabolic interpolation of the baseline-subtracted trace when the
+maximum is an interior sample, the triple is concave, and the fitted vertex falls strictly between
+its neighbours; otherwise the discrete sample maximum is reported with `interpolated=False`. A
+discrete apex is never presented as an interpolated one.
+
+A width at a fraction of height is the first crossing of that level, linearly interpolated between
+the bracketing samples, measured above an explicit baseline that is never defaulted to zero. A
+trace containing a non-finite sample is refused rather than measured around the gap. `TANGENT_SKIM`
+is refused, not approximated.
+
+## The panel
+
+Ten metric ids, each with a formula id registered in `SOURCES.md`:
+
+| Metric id | Unit |
+|---|---|
+| `plate_number`, `resolution`, `symmetry_factor`, `capacity_factor`, `selectivity`, `signal_to_noise`, `peak_to_valley` | dimensionless |
+| `peak_height` | the caller's intensity label, else `unknown` |
+| `peak_area` | the caller's intensity label plus `·min` |
+| `rsd_replicates` | `%` |
+
+`integrate_peaks` emits `peak_height` and `peak_area` for each measured window.
+`compute_suitability` repeats every per-peak metric (including `peak_area`), adds per-pair metrics
+when pairs are supplied, and lists metrics it could not compute under `not_evaluated`. An empty
+peak table is reported explicitly with every per-peak metric marked not evaluated.
+
+Time is minutes throughout. The reader retains the decoded source time, the three source unit
+attributes and the conversion factor. Intensity labels are opaque strings: retaining one does not
+establish that it is dimensionally correct. `peak_area` requires a minutes grid; that is a stated
+precondition, not a value the function is able to check.
+
+## What the tolerances mean
+
+`TOLERANCES.md` records, per metric, the measured disagreement between this implementation and an
+independent estimator route on the fixture domain `synthetic-w4-w12-v1`. Each production result
+carries that record as `estimator_fixture_tolerance` with `applicability: not-evaluated` and
+`applied_bound: null`: no trace is asserted to belong to the studied domain. These bounds are not
+measurement uncertainty and not laboratory acceptance limits.
+
+Every result also carries a provenance block. The block excluding the sibling `event` run-time
+timestamp is deterministic: two runs over the same input produce byte-identical evidence; the full
+response differs only in `event.timestamp_utc`.
+
+## Optional MSMCP spectrum-derived adapter
+
+The native stored-channel reader remains the default.  With the optional
+`interop` extra (`msmcp>=1.0.3,<2`, released PyPI package), an explicit
+`reconstruct_from_spectra` request delegates spectrum decoding to
+`msmcp.mzml` and TIC/BPC/targeted XIC extraction to `msmcp.chromatograms`.
+Every channel records its origin (`stored_by_acquisition_system` or
+`reconstructed_from_spectra`), actual backend name/version, extraction
+parameters, source SHA-256 and axis units.  Indexed mzML spectra, explicit
+second/minute `unitAccession` values, zlib arrays and 32/64-bit precision are
+supported through that backend.  The adapter explicitly refuses
+`referenceableParamGroupRef`, missing precision, missing/name-only/conflicting
+time units, malformed inputs, unsupported formats and resource-limit
+violations.  It does not read native chromatogram channels or infer missing
+time/intensity units.  See `docs/msmcp-interop.md` for the capability matrix and
+the smallest shared interface.
+
+## MCP surface
+
+Seven tools are implemented: `load_chromatogram`, `summarise_chromatogram`, `integrate_peaks`,
+`compute_suitability`, `release_reference`, `assess_sequence` for the bounded M3
+sequence evaluation documented in `docs/sequence-evaluation.md`, and `trend_qc` for the
+bounded M3 longitudinal QC documented in `docs/longitudinal-qc.md`. Every tool response
+publishes top-level `schema_version: "1.0"`.
+
+`load_chromatogram` accepts explicit optional reconstruction parameters
+(`reconstruct_from_spectra`, `targets_mz`, `tolerance`, `tolerance_unit`,
+`ms_level`, `retention_time_range_min`, `max_spectra`) and returns the same seven
+tool surface; stored mode ignores no reconstruction parameters silently and
+refuses them if the explicit flag is absent.
+
+`integrate_peaks` measures caller-supplied index windows through the geometry above. It detects no
+peaks and chooses no windows; supplying the window is the caller's step.
+
+## Filesystem boundary
+
+Every file-reading tool is confined to `CHROMAMCP_ALLOWED_ROOT`, defaulting to the working
+directory. The path is symlink-resolved before the check, so a link that escapes is refused like a
+literal outside path. A source is read once and its `fstat` identity compared before and after, so
+the reported hash and the returned bytes describe the same input.
+
+## Relationship to MSMCP
+
+MSMCP's released mzML reader is a spectrum reader; ChromaMCP's native reader owns inline mzML
+`chromatogramList` channels. MSMCP does not implement system-suitability equations, so there is
+no scientific implementation to duplicate. ChromaMCP keeps its own standard-library plus `numpy`
+stored-channel reader at runtime and uses released MSMCP only through the optional bounded
+compatibility adapter for spectrum-derived TIC/BPC/XIC.  MassFlow's released v1.0.0 tag has no
+chromatogram extraction and loads mzML spectra through matchms at MS level 2 by default, so it is
+not a dependency here.
+
+## Verification evidence
+
+`make check` runs `ruff format --check`, `ruff check`, `mypy`, `basedpyright` and `pytest`; CI runs
+the same commands from `uv.lock`. The fixture suite is synthetic and analytic: each peak has a
+closed-form generating geometry, and each metric is compared against an independent estimator route
+rather than against the generating parameter.
+
+## What is not established
+
+- Numerical estimator behaviour is tested on synthetic fixtures. ChromaMCP has not been evaluated
+  on a real laboratory method, a vendor trace, or a published dataset, and this repository makes no
+  claim about that.
+- The transcription in `SOURCES.md` was checked against two free documents. The USP text was read
+  through a reader proxy because the publisher's site refuses non-browser clients, and the register
+  says so. A person should check the transcribed rows against a directly obtained copy before any
+  claim about method performance leaves this repository.
+- Applicability of any recorded bound to an arbitrary trace is `not-evaluated`.
+- Bounded sequence evaluation is implemented in `docs/sequence-evaluation.md`;
+  longitudinal trend/drift evaluation remains absent.
+
+Some docstrings cite milestone briefs that are private to the maintainer and are not distributed
+with this repository. Those citations identify an internal decision; they are not documents a
+reader here can open.
