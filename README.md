@@ -30,7 +30,7 @@ Seven MCP tools are exposed over **stdio only**: `load_chromatogram`, `summarise
 
 - **Synthetic qualification** is the gate: deterministic synthetic chromatograms, analytic expectations, independent numerical oracles, and an over-the-wire MCP workflow suite.
 - **Experimental measurement evidence** is recorded in `notes/experimental-qualification.md` for authorized external datasets kept outside the repository; it documents dataset identifiers, licences, checksums, conventions and limitations. Synthetic data is never presented as experimental evidence.
-- **Longitudinal experimental evidence** is bounded to a documented experimental QC series where available; absence of suitable open longitudinal data is recorded as a limitation rather than filled with synthetic claims.
+- **Longitudinal experimental evidence** is recorded in `notes/experimental-longitudinal-qualification.md` for an openly licensed repeated-QC-pool series kept outside the repository; synthetic data is never presented as experimental evidence and raw/derived external data is not committed.
 - **No release has been published.** Version `0.0.1` is the package version in this repository, not a release tag.
 
 ## Development and verification

@@ -7,7 +7,7 @@ repository. The authorization record is `~/Agent/Projects/ChromaMCP/DATASETS.md`
 
 ## Reproduce
 
-From the ChromaMCP worktree on commit `501448a`:
+Latest rerun on consolidated candidate `6fe13efb43cd2c8b9666cf1b3af7afdd983cb828`:
 
 ```sh
 uv run python ~/Agent/Projects/ChromaMCP/experimental/qualify.py
@@ -22,16 +22,22 @@ and writes:
   parameters, reference calculations, results and findings
 - `experimental/results/experimental-qualification.md` — human-readable report
 
-Checksums for the run recorded in this note:
+The rerun verified 109 downloaded files (84,228,681 bytes), reproduced the same
+findings (`F-EXP-01` pass/reference agreement, explicit completeness/unavailable
+metric findings), and preserved the previous candidate run in
+`experimental/results/archive-501448a/`. The earlier run on `501448a` had result
+hashes `892369de…` (JSON) and `4bb9e399…` (Markdown).
+
+Checksums for the latest run recorded in this note:
 
 | Artifact | SHA-256 |
 |---|---|
-| `DATASETS.md` | `325aa048958036d56f5867a9006af28e04ef791cef47b02dbb823a67fba67f08` |
+| `DATASETS.md` | `fb130dc1841c95a65d74b9a6a0296de070be68b4af373330affa9054e043eb77` |
 | `experimental/fetch_datasets.py` | `9eec1bddbb0210e1f9983eb721818330e0961b42175d878f8f7d3e8752690910` |
 | `experimental/qualify.py` | `941c6d8a4cea890b30abe1b8bd133f5959992b9c050fb273acecbf0016bbcf14` |
 | `experimental/metadata/manifest.json` | `87609986165121325ee44069537d58fad6a68a99fbf2cd97ad6f2e467fa0ff1d` |
-| `experimental/results/experimental-qualification.json` | `892369deb89f2d7ce368d03a0667d3f891e0f90a09c255b6aad1f50fe52e87ff` |
-| `experimental/results/experimental-qualification.md` | `4bb9e3999cd04bd783f8bee616ed1ed921369b28fb910aa1db062c2dd57d7c5c` |
+| `experimental/results/experimental-qualification.json` | `74dbfaa689f322f84fc7a4d0c91698f3368db85066171a931c26e2fd7be1f957` |
+| `experimental/results/experimental-qualification.md` | `70bc9f73b06eade08360728d3b9a18ae065123999d8700e6877b0dcc18ef23b3` |
 
 ## Authorized inputs and integrity
 
