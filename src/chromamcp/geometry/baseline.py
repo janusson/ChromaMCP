@@ -27,6 +27,8 @@ the record this project emits.
 
 from __future__ import annotations
 
+import math
+import numbers
 from dataclasses import dataclass
 from enum import Enum
 
@@ -63,6 +65,13 @@ class Baseline:
     intercept: float
     slope: float = 0.0
 
+    def __post_init__(self) -> None:
+        if not (math.isfinite(self.intercept) and math.isfinite(self.slope)):
+            raise PeakGeometryError(
+                "a straight-line baseline needs finite intercept and slope; "
+                f"got intercept={self.intercept!r}, slope={self.slope!r}."
+            )
+
     @classmethod
     def constant(cls, level: float) -> Baseline:
         """A horizontal baseline at *level*."""
@@ -79,14 +88,22 @@ class Baseline:
         """The straight line through two anchor points.
 
         Raises :class:`~chromamcp.errors.PeakGeometryError` if the two anchor
-        times coincide, so a slope cannot be defined.
+        times coincide, so a slope cannot be defined, or if the anchor
+        arithmetic produces a non-finite line.
         """
         if right_time == left_time:
             raise PeakGeometryError(
                 "baseline anchors must have distinct times to define a slope."
             )
-        slope = (right_intensity - left_intensity) / (right_time - left_time)
-        return cls(left_intensity - slope * left_time, slope)
+        with np.errstate(over="ignore", invalid="ignore"):
+            slope = float(
+                np.float64(right_intensity - left_intensity)
+                / np.float64(right_time - left_time)
+            )
+            intercept = float(
+                np.float64(left_intensity) - np.float64(slope) * np.float64(left_time)
+            )
+        return cls(intercept, slope)
 
     def value(self, time: float) -> float:
         """The baseline intensity at a single *time*."""
@@ -96,6 +113,10 @@ class Baseline:
         """The baseline intensity at each point of a *time* array."""
         values = self.intercept + self.slope * time
         return np.asarray(values, dtype=np.float64)
+
+
+def _is_index(value: object) -> bool:
+    return isinstance(value, numbers.Integral) and not isinstance(value, bool)
 
 
 def resolve_baseline(
@@ -113,20 +134,58 @@ def resolve_baseline(
     peak's baseline start and end).  ``VALLEY_DROP`` needs *valley_index* — the
     sample at the valley between two unresolved peaks.  ``TANGENT_SKIM`` is
     refused, not approximated.
+
+    The trace must be a non-empty finite 1-D pair of equal length with strictly
+    increasing time; requested indices must be integers inside that trace.  A
+    malformed trace or index is refused rather than wrapped or left to a raw
+    indexing error.
     """
+    grid = np.asarray(time, dtype=np.float64)
+    values = np.asarray(intensity, dtype=np.float64)
+    if grid.ndim != 1 or values.ndim != 1 or grid.size != values.size:
+        raise PeakGeometryError(
+            "time and intensity must be 1-D arrays of the same length."
+        )
+    if grid.size == 0:
+        raise PeakGeometryError("the trace is empty.")
+    if not bool(np.all(np.isfinite(grid))):
+        raise PeakGeometryError("time contains non-finite values.")
+    if grid.size > 1 and not bool(np.all(np.diff(grid) > 0.0)):
+        raise PeakGeometryError("time must be strictly increasing.")
+    if not bool(np.all(np.isfinite(values))):
+        raise PeakGeometryError(
+            "intensity contains non-finite values; a trace with a gap has no "
+            "defined baseline."
+        )
+    if not (_is_index(left_index) and _is_index(right_index)):
+        raise PeakGeometryError("baseline anchor indices must be integers.")
+    left = int(left_index)
+    right = int(right_index)
+    if not 0 <= left < right < grid.size:
+        raise PeakGeometryError(
+            "baseline anchor indices must satisfy 0 <= left_index < "
+            "right_index < len(time)."
+        )
     if rule is BaselineRule.LINEAR:
         return Baseline.through(
-            float(time[left_index]),
-            float(intensity[left_index]),
-            float(time[right_index]),
-            float(intensity[right_index]),
+            float(grid[left]),
+            float(values[left]),
+            float(grid[right]),
+            float(values[right]),
         )
     if rule is BaselineRule.VALLEY_DROP:
         if valley_index is None:
             raise PeakGeometryError(
                 "VALLEY_DROP needs the valley sample (valley_index)."
             )
-        return Baseline.constant(float(intensity[valley_index]))
+        if not _is_index(valley_index):
+            raise PeakGeometryError("valley_index must be an integer.")
+        valley = int(valley_index)
+        if not 0 <= valley < grid.size:
+            raise PeakGeometryError(
+                "valley_index must satisfy 0 <= valley_index < len(time)."
+            )
+        return Baseline.constant(float(values[valley]))
     raise PeakGeometryError(
         "TANGENT_SKIM is not implemented in M1 and is refused rather than "
         "approximated. The tangent-skim baseline belongs with the integration "

@@ -269,6 +269,8 @@ def signal_to_noise(
     """
     _require_positive("signal_height", signal_height)
     blank = np.asarray(blank_intensity, dtype=np.float64)
+    if blank.ndim != 1:
+        raise MetricInputError("the blank region must be a 1-D sequence of samples.")
     if blank.size < 2:
         raise MetricInputError(
             "the blank region needs at least two samples to define a noise range."

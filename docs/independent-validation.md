@@ -1,0 +1,137 @@
+# Independent synthetic checks of chromatographic calculations
+
+This note records an independent check suite for the chromatographic geometry and
+suitability panel implemented in ChromaMCP. It is a synthetic, implementation-level
+check: it measures numerical agreement with independently derived reference
+values and checks refusal and interface behaviour. It is not a laboratory
+method evaluation, not a measurement-uncertainty statement, and not evidence of
+fitness for any regulated use. Applicability of every fixture tolerance to a
+caller's trace remains `not-evaluated`.
+
+## Basis
+
+| Item | Value |
+|---|---|
+| Baseline commit | `c682e710b1d36822485a26e40c64de13a19319bb` (`origin/main`, short `c682e71`) |
+| Branch | `validation/independent-chromatographic` |
+| Candidate commit | the commit containing this note on that branch; its full SHA is reported in the handoff and by `git rev-parse HEAD` |
+| Synthetic suite | `tests/independent/` — `reference.py`, `test_synthetic_reference.py`, `test_robustness.py`, `test_mcp_interface.py` |
+| Baseline gate | `make check` passed at `c682e71`: ruff format 76 files, ruff check passed, mypy passed, basedpyright 0 errors, pytest `321 passed in 23.27s` |
+| Candidate gate | `make check` passed on the candidate tree: ruff format 82 files, ruff check passed, mypy 58 source files success, basedpyright 0 errors, pytest `368 passed in 17.95s` |
+
+Reproduce the independent suite alone:
+
+```sh
+uv run pytest tests/independent -q
+```
+
+Reproduce the whole repository gate:
+
+```sh
+make check
+```
+
+## Independent reference routes
+
+`tests/independent/reference.py` builds expected values without calling production
+geometry or panel functions:
+
+- Gaussian samples, half-height and 5 % width offsets, and finite-window area come
+  from the closed-form Gaussian expressions using `math.erf`.
+- EMG samples and area come from the exponentially modified Gaussian density and
+  its closed-form normal-CDF expression; peak location and maximum come from a
+  golden-section search, and crossings from scalar bisection.
+- Two-Gaussian sums use analytic derivative roots located by scalar bisection,
+  then bisection for each percent-height crossing.
+- Constant and sloping baselines use exact line integrals.
+- Trapezoid area bounds use an explicit `math.fsum` reduction and the
+  Euler–Maclaurin bound for a composite trapezoid, `span · h² / 12 · max|f''|`,
+  where `h` is the maximum sampling interval.
+- Traces are synthetic: isolated Gaussian, separated Gaussian pair, partially
+  overlapping pair, tailing EMG, constant and sloping baselines, controlled
+  seeded noise, irregular grids, low/high amplitude scaling, flat/empty traces,
+  truncated flanks, and invalid time coordinates. The full trace and parameters
+  are generated in-test; no data file is committed.
+
+## Derived tolerances
+
+Let `h` be the maximum sampling interval and `r = h / σ` (Gaussian `σ = 0.05 min`).
+Sampling intervals are `0.002` and `0.001 min` regular, plus a deterministic
+irregular grid with steps in `[0.75, 1.25] × 0.002 min`.
+
+| Quantity | Derived tolerance used in the suite |
+|---|---|
+| Apex time (Gaussian) | `0.02 · h² / σ`; parabolic interpolation error is second order |
+| Apex time (EMG) | `0.1 · h` |
+| Height (Gaussian/EMG) | relative `0.05 · r²`; EMG `0.02 · r²` |
+| Height with noise | `8 · σ_noise` on the selected apex sample |
+| Half-height / 5 % width (Gaussian) | relative `0.25 · r²`; linear crossing error is second order |
+| Width (EMG) | relative `max(0.01 · r, 0.05 · r²)`; the steep leading side is first order |
+| Symmetry factor | twice the corresponding width relative tolerance |
+| Peak area | absolute Euler–Maclaurin bound; with noise, relative `0.01` |
+| Plate number | relative `2 · width_tol + time_tol / tR` |
+| Resolution | relative `width_tol + 2 · time_tol / ΔtR` |
+| Selectivity | relative `time_tol · (1/(tR2−t0) + 1/(tR1−t0))` |
+| Peak-to-valley | relative `height_tol + 0.5 · r²` |
+| S/N | scalar-range expression agreement `rel ≤ 1e-15`; measured apex height adds the height tolerance |
+| Pure arithmetic metrics | `rel ≤ 1e-15` (`%RSD` ≤ `1e-12` against exact rational/60-digit decimal arithmetic) |
+
+These are synthetic qualification bounds for the named grids and models. They
+are not the historical `TOLERANCES.md` fixture domain bounds and are not applied
+to production results.
+
+## Validation matrix
+
+Observed maxima below are from the candidate tree over the three grid/rate cases
+unless a row names one case. Status `PASS` means the independent test assertion
+passed on the candidate tree; it does not mean the metric is suitable for a
+particular laboratory method.
+
+| Capability | Reference method | Expected result | Observed result | Tolerance | Status |
+|---|---|---|---|---|---|
+| Retention time / apex | Gaussian centre and EMG golden-section maximum | Apex matches the continuous location | Gaussian max abs `1.09e-7 min`; EMG max abs `7.06e-6 min` | `0.02 h²/σ`; EMG `0.1 h` | PASS |
+| Peak height | Closed-form Gaussian height, EMG maximum, exact line baseline | Height above baseline matches | Gaussian rel `2.11e-8`; EMG rel `8.86e-7`; sloping baseline rel `2.11e-8`; noisy abs `2.75e-3` | `0.05 r²`; noise `8 σ_noise = 1.92e-2` | PASS |
+| Peak area (full and caller windows) | Closed-form Gaussian/EMG integrals and line integral | Area matches analytical finite-window integral | Full Gaussian abs `2.78e-17`; partial window abs `1.01e-5`; EMG abs `9.13e-9`; sloping abs `2.78e-16`; noisy rel `1.28e-3` | Euler–Maclaurin bound; noisy `1e-2` relative | PASS |
+| Widths at half height and 5 % | Closed-form Gaussian offsets and EMG bisection crossings | Widths match continuous crossings | Half max rel `5.02e-5`; 5 % max rel `1.52e-4` Gaussian; EMG half rel `3.61e-5`, 5 % rel `6.27e-5` | `0.25 r²`; EMG `max(0.01r, 0.05r²)` | PASS |
+| Symmetry / tailing factor | Continuous 5 % widths and front distance | Gaussian `A = 1`; EMG matches its continuous asymmetry | Gaussian max abs `6.23e-5`; EMG max rel `1.37e-4` | Twice width tolerance | PASS |
+| Column efficiency `N` | Continuous width in `5.54 (tR/w½)²` | Matches definition from independent widths | max rel `1.00e-4` | `2 width_tol + time_tol/tR` | PASS |
+| Resolution `Rs` | Independent two-Gaussian derivative roots and width bisection | Matches `1.18 ΔtR/(w½1+w½2)` | max rel `5.71e-5` | `width_tol + 2 time_tol/ΔtR` | PASS |
+| Selectivity `α` | Continuous two-Gaussian apexes, explicit void time | Matches adjusted retention-time ratio | max rel `4.46e-8` | Time-tolerance propagation | PASS |
+| Peak-to-valley `p/v` | Continuous two-Gaussian maxima and valley | Matches smaller height over valley height | max rel `1.31e-4` | `height_tol + 0.5 r²` | PASS |
+| Capacity factor `k′` | Exact arithmetic on supplied times | `(tR−t0)/t0` | `rel ≤ 1e-15` | `1e-15` | PASS |
+| Signal-to-noise `S/N` | Independent scalar max-minus-min on blank and explicit signal height | `2H/ptp`; doubling blank amplitude halves S/N | Matches scalar expression at `rel ≤ 1e-15`; halving exact at `rel ≤ 1e-15`; measured-height bound passed | `1e-15`; height tolerance on measured height | PASS |
+| Replicate `%RSD` | Exact rational variance and 60-digit decimal square root | Sample standard deviation, `n−1`, percent of mean | Matches at `rel ≤ 1e-12` | `1e-12` historical floor | PASS |
+| Baseline correction | Constant and sloping exact lines; trace anchors | Baseline removed from height, widths, area; anchors recovered | Anchor coefficients within `1e-12`; height/width/area variations within their bounds | Same metric tolerances plus `1e-12` anchor check | PASS |
+| Controlled noise and amplitude scaling | Seeded Gaussian noise (`σ_noise = 0.2 %` of height) and `1e-9`/`1e6` scaling | Bounded perturbation; proportional scaling at fixed grid | Noise width rel `2.96e-3`, area rel `1.28e-3`; scaled traces agree to `1e-12` for time/width and within height/area bounds | Noise `0.02 + width_tol` width, `0.01` area; scaling bounds | PASS |
+| Robustness / refusals | Synthetic invalid and degenerate inputs at geometry, metrics and MCP layers | Undefined cases fail explicitly with domain error text | Empty/flat trace, plateau ≥ 3, separated maxima, non-finite baseline/intensity, non-increasing/duplicate/non-finite time, bad indices/shapes, truncated flanks, invalid fraction, non-vector blank, missing unit, missing file and released handle all returned explicit refusals | Explicit `PeakGeometryError` / `MetricInputError` / MCP `isError` | PASS |
+| MCP stdio interface | Real subprocess JSON-RPC against temporary mzML traces | Seven tools and input schemas; handles; units; formula/tolerance metadata; deterministic evidence | All seven tools and required properties listed; single-Gaussian and two-peak workflows matched independent values; units propagated; `provenance` byte-identical across two server processes after removing `event` | Same derived metric tolerances; exact JSON equality of evidence | PASS |
+| Bounded sequence and longitudinal trend tools | Tool-registration and schema check only in this suite | Tools exist with expected required inputs | Listed with schemas | n/a | PASS (interface only) |
+| `assess_sequence` / `trend_qc` scientific evaluation | Not independently computed in this suite | — | Not checked here; pre-existing M2/M3 tests remain separate | — | NOT-EVALUATED (this suite) |
+
+## Demonstrated defects and candidate remediation
+
+Each defect was reproduced against the baseline tree before the minimal fix and
+now has a regression test in `tests/independent/test_robustness.py`.
+
+| Defect at baseline `c682e71` | Candidate behaviour | Regression test |
+|---|---|---|
+| Flat-topped plateau of 3+ samples was fitted with a parabola above the observed plateau (`[0,1,1,1,0]` gave apex `1.5`, height `1.125`, width `2.875`); a constant window returned an apex at its first sample | `find_apex` refuses a constant window and a plateau longer than two samples; a two-sample tie remains an interpolable between-sample apex | `test_empty_and_flat_traces_have_no_defined_apex`, `test_flat_topped_plateau_longer_than_two_samples_is_refused`, `test_a_two_sample_tie_remains_an_interpolable_between_sample_apex` |
+| `Baseline` accepted `NaN`/infinite intercept or slope, and `Baseline.through` could create a non-finite line from non-finite or overflowing anchors; `find_apex` then returned an apex instead of refusing | `Baseline` and `Baseline.through` refuse non-finite coefficients and arithmetic | `test_non_finite_baselines_and_anchor_arithmetic_are_refused` |
+| `resolve_baseline` accepted negative indices by wraparound, raised a raw `IndexError` for out-of-range indices, accepted missing `valley_index`, and could build a `NaN` baseline from non-finite traces | `resolve_baseline` checks 1-D equal shape, non-empty finite trace, strictly increasing time, integer in-range anchors and valley index; `TANGENT_SKIM` stays refused | `test_resolve_baseline_refuses_bad_trace_shape_and_indices`, `test_separated_equal_maxima_and_tangent_skim_are_refused` |
+| `signal_to_noise` accepted a 2-D blank array (returning a numeric value from flattened samples) while other vector metrics require 1-D | Non-1-D blank is refused as `MetricInputError` | `test_signal_to_noise_refuses_non_vector_blank` |
+
+## Not established by this suite
+
+- No real laboratory method, vendor trace, published dataset or detector noise
+  model was used. The fixtures are synthetic only.
+- No regulatory or laboratory acceptance limit is derived, and the production
+  `verdict` remains `not-evaluated` with `applied_bound: null`.
+- `signal_to_noise` and `peak_to_valley` are verified as pure functions; the
+  MCP `compute_suitability` panel continues to list them as `not-evaluated`
+  because a peak table does not carry a blank region or valley intensity.
+- The optional MSMCP spectrum-derived adapter, sequence evaluation and trend QC
+  scientific results are outside this independent suite; only their tool
+  registration is checked here.
+- Tolerances depend on the stated grids, peak models and noise scale. Extending
+  the bounds to other sampling rates, asymmetric peak models, detector drift or
+  overlapping peaks requires new independent evidence.

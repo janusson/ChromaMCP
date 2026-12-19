@@ -149,7 +149,10 @@ not a dependency here.
 `make check` runs `ruff format --check`, `ruff check`, `mypy`, `basedpyright` and `pytest`; CI runs
 the same commands from `uv.lock`. The fixture suite is synthetic and analytic: each peak has a
 closed-form generating geometry, and each metric is compared against an independent estimator route
-rather than against the generating parameter.
+rather than against the generating parameter. `docs/independent-validation.md` records a separate
+synthetic check suite with its own reference formulas, derived tolerances, refusal checks and
+over-the-wire MCP checks; its applicability remains synthetic and `not-evaluated` for any caller
+trace.
 
 ## What is not established
 

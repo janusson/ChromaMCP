@@ -1,0 +1,396 @@
+"""Independent robustness and refusal checks for geometry and panel metrics."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+from numpy.typing import NDArray
+
+from chromamcp.errors import MetricInputError, PeakGeometryError
+from chromamcp.geometry import (
+    Baseline,
+    BaselineRule,
+    find_apex,
+    half_height_width,
+    resolve_baseline,
+    width_at_height,
+)
+from chromamcp.metrics import (
+    capacity_factor,
+    peak_area,
+    peak_to_valley,
+    plate_number,
+    resolution,
+    rsd_replicates,
+    selectivity,
+    signal_to_noise,
+    symmetry_factor,
+)
+from tests.independent import reference as ref
+
+
+def _gaussian_grid(
+    start: float = 0.6, stop: float = 1.4, step: float = 0.001
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    time = ref.regular_grid(start, stop, step)
+    intensity = ref.gaussian_profile(time, center=1.0, sigma=0.05, height=1.0)
+    return time, intensity
+
+
+def test_empty_and_flat_traces_have_no_defined_apex() -> None:
+    with pytest.raises(PeakGeometryError, match="empty"):
+        find_apex(np.asarray([], dtype=np.float64), np.asarray([], dtype=np.float64))
+    flat_time = np.arange(5, dtype=np.float64)
+    flat_intensity = np.full(5, 3.0, dtype=np.float64)
+    with pytest.raises(PeakGeometryError, match=r"constant|flat|maximum"):
+        find_apex(flat_time, flat_intensity)
+    with pytest.raises(PeakGeometryError):
+        half_height_width(
+            flat_time,
+            flat_intensity,
+            baseline=Baseline.constant(0.0),
+        )
+
+
+@pytest.mark.parametrize("plateau_length", [3, 4])
+def test_flat_topped_plateau_longer_than_two_samples_is_refused(
+    plateau_length: int,
+) -> None:
+    time = np.arange(plateau_length + 2, dtype=np.float64)
+    intensity = np.concatenate(
+        (
+            np.asarray([0.0], dtype=np.float64),
+            np.ones(plateau_length, dtype=np.float64),
+            np.asarray([0.0], dtype=np.float64),
+        )
+    )
+    with pytest.raises(PeakGeometryError, match=r"flat|plateau|maximum"):
+        find_apex(time, intensity)
+
+
+def test_a_two_sample_tie_remains_an_interpolable_between_sample_apex() -> None:
+    time = np.asarray([0.0, 1.0, 2.0, 3.0], dtype=np.float64)
+    intensity = np.asarray([0.0, 1.0, 1.0, 0.0], dtype=np.float64)
+    apex = find_apex(time, intensity)
+    assert apex.interpolated is True
+    assert apex.index == 1
+    assert 1.0 < apex.time < 2.0
+    assert apex.intensity > 1.0
+
+
+def test_separated_equal_maxima_and_tangent_skim_are_refused() -> None:
+    time = np.arange(5, dtype=np.float64)
+    intensity = np.asarray([0.0, 1.0, 0.0, 1.0, 0.0], dtype=np.float64)
+    with pytest.raises(PeakGeometryError, match="separated"):
+        find_apex(time, intensity)
+    with pytest.raises(PeakGeometryError, match="TANGENT_SKIM"):
+        resolve_baseline(
+            BaselineRule.TANGENT_SKIM,
+            np.asarray([0.0, 1.0, 2.0], dtype=np.float64),
+            np.asarray([1.0, 2.0, 3.0], dtype=np.float64),
+            left_index=0,
+            right_index=2,
+        )
+
+
+def test_non_finite_baselines_and_anchor_arithmetic_are_refused() -> None:
+    for intercept, slope in (
+        (float("nan"), 0.0),
+        (0.0, float("nan")),
+        (float("inf"), 0.0),
+        (0.0, float("-inf")),
+    ):
+        with pytest.raises(PeakGeometryError):
+            Baseline(intercept, slope)
+    with pytest.raises(PeakGeometryError):
+        Baseline.through(0.0, 0.0, 1.0, float("nan"))
+    with pytest.raises(PeakGeometryError):
+        Baseline.through(0.0, 0.0, 1.0, float("inf"))
+    with pytest.raises(PeakGeometryError):
+        # Slope arithmetic overflows to a non-finite line coefficient.
+        Baseline.through(0.0, 1.0e308, 1.0e-300, 0.0)
+
+    time, intensity = _gaussian_grid()
+    intensity[0] = float("nan")
+    with pytest.raises(PeakGeometryError):
+        resolve_baseline(
+            BaselineRule.LINEAR,
+            time,
+            intensity,
+            left_index=0,
+            right_index=int(time.size) - 1,
+        )
+
+
+def test_resolve_baseline_refuses_bad_trace_shape_and_indices() -> None:
+    time = np.asarray([0.0, 1.0, 2.0], dtype=np.float64)
+    intensity = np.asarray([1.0, 2.0, 3.0], dtype=np.float64)
+    bad_cases: list[
+        tuple[
+            BaselineRule,
+            NDArray[np.float64],
+            NDArray[np.float64],
+            int,
+            int,
+            int | None,
+        ]
+    ] = [
+        (BaselineRule.LINEAR, time, intensity, -1, 1, None),
+        (BaselineRule.LINEAR, time, intensity, 0, 5, None),
+        (BaselineRule.LINEAR, time, intensity, 2, 0, None),
+        (BaselineRule.VALLEY_DROP, time, intensity, 0, 2, -1),
+        (BaselineRule.VALLEY_DROP, time, intensity, 0, 2, 3),
+        (BaselineRule.VALLEY_DROP, time, intensity, 0, 2, None),
+        (
+            BaselineRule.LINEAR,
+            np.asarray([0.0, 2.0, 1.0], dtype=np.float64),
+            intensity,
+            0,
+            2,
+            None,
+        ),
+        (
+            BaselineRule.LINEAR,
+            np.asarray([0.0, np.nan, 2.0], dtype=np.float64),
+            intensity,
+            0,
+            2,
+            None,
+        ),
+        (
+            BaselineRule.LINEAR,
+            time,
+            np.asarray([1.0, 2.0], dtype=np.float64),
+            0,
+            1,
+            None,
+        ),
+        (
+            BaselineRule.VALLEY_DROP,
+            time,
+            np.asarray([1.0, 2.0], dtype=np.float64),
+            0,
+            1,
+            0,
+        ),
+    ]
+    for rule, case_time, case_intensity, left, right, valley in bad_cases:
+        with pytest.raises(PeakGeometryError):
+            resolve_baseline(
+                rule,
+                case_time,
+                case_intensity,
+                left_index=left,
+                right_index=right,
+                valley_index=valley,
+            )
+
+
+def test_signal_to_noise_refuses_non_vector_blank() -> None:
+    with pytest.raises(MetricInputError, match=r"1-D|blank"):
+        signal_to_noise(
+            signal_height=1.0,
+            blank_intensity=np.asarray([[0.0, 1.0], [2.0, 3.0]], dtype=np.float64),
+        )
+    with pytest.raises(MetricInputError):
+        signal_to_noise(
+            signal_height=1.0,
+            blank_intensity=np.asarray(2.0, dtype=np.float64),
+        )
+
+
+@pytest.mark.parametrize(
+    "bad_time",
+    [
+        [0.0, 1.0, 1.0],
+        [0.0, 2.0, 1.0],
+        [0.0, float("nan"), 2.0],
+        [0.0, float("inf"), 2.0],
+    ],
+)
+def test_geometry_refuses_non_increasing_or_non_finite_time(
+    bad_time: list[float],
+) -> None:
+    intensity = np.asarray([0.0, 1.0, 0.0], dtype=np.float64)
+    time = np.asarray(bad_time, dtype=np.float64)
+    with pytest.raises(PeakGeometryError):
+        find_apex(time, intensity)
+    with pytest.raises(PeakGeometryError):
+        half_height_width(
+            time,
+            intensity,
+            baseline=Baseline.constant(0.0),
+        )
+    with pytest.raises(MetricInputError):
+        peak_area(
+            time,
+            intensity,
+            baseline=Baseline.constant(0.0),
+            left_index=0,
+            right_index=2,
+        )
+
+
+@pytest.mark.parametrize("bad_value", [float("nan"), float("inf"), float("-inf")])
+def test_geometry_and_area_refuse_non_finite_intensity_in_window(
+    bad_value: float,
+) -> None:
+    time = np.asarray([0.0, 1.0, 2.0], dtype=np.float64)
+    intensity = np.asarray([0.0, bad_value, 0.0], dtype=np.float64)
+    with pytest.raises(PeakGeometryError):
+        find_apex(time, intensity)
+    with pytest.raises(PeakGeometryError):
+        half_height_width(
+            time,
+            intensity,
+            baseline=Baseline.constant(0.0),
+            apex=find_apex(time, np.asarray([0.0, 1.0, 0.0], dtype=np.float64)),
+        )
+    with pytest.raises(MetricInputError):
+        peak_area(
+            time,
+            intensity,
+            baseline=Baseline.constant(0.0),
+            left_index=0,
+            right_index=2,
+        )
+
+
+def test_shape_mismatch_and_bad_windows_are_refused() -> None:
+    time = np.asarray([0.0, 1.0, 2.0], dtype=np.float64)
+    intensity = np.asarray([1.0, 2.0, 3.0], dtype=np.float64)
+    with pytest.raises(PeakGeometryError):
+        find_apex(time, np.asarray([1.0, 2.0], dtype=np.float64))
+    with pytest.raises(PeakGeometryError):
+        find_apex(time.reshape(3, 1), intensity.reshape(3, 1))
+    with pytest.raises(PeakGeometryError):
+        find_apex(time, intensity, left_index=-1)
+    with pytest.raises(PeakGeometryError):
+        find_apex(time, intensity, left_index=2, right_index=1)
+    with pytest.raises(PeakGeometryError):
+        find_apex(time, intensity, left_index=0, right_index=3)
+    with pytest.raises(MetricInputError):
+        peak_area(
+            time,
+            intensity,
+            baseline=Baseline.constant(0.0),
+            left_index=1,
+            right_index=1,
+        )
+    with pytest.raises(MetricInputError):
+        peak_area(
+            time,
+            intensity,
+            baseline=Baseline.constant(0.0),
+            left_index=2,
+            right_index=1,
+        )
+    with pytest.raises(MetricInputError):
+        peak_area(
+            time,
+            np.asarray([1.0, 2.0], dtype=np.float64),
+            baseline=Baseline.constant(0.0),
+            left_index=0,
+            right_index=1,
+        )
+
+
+@pytest.mark.parametrize("fraction", [0.0, 1.0, -0.1, 1.1, float("nan")])
+def test_width_fraction_must_lie_strictly_in_the_unit_interval(
+    fraction: float,
+) -> None:
+    time, intensity = _gaussian_grid()
+    with pytest.raises(PeakGeometryError):
+        width_at_height(
+            time,
+            intensity,
+            fraction=fraction,
+            baseline=Baseline.constant(0.0),
+        )
+
+
+def test_truncated_flank_and_apex_at_or_below_baseline_are_refused() -> None:
+    right_truncated_time, right_truncated = _gaussian_grid(0.6, 1.02, 0.001)
+    with pytest.raises(PeakGeometryError, match="trailing edge"):
+        half_height_width(
+            right_truncated_time,
+            right_truncated,
+            baseline=Baseline.constant(0.0),
+        )
+    left_truncated_time, left_truncated = _gaussian_grid(0.98, 1.4, 0.001)
+    with pytest.raises(PeakGeometryError, match="leading edge"):
+        half_height_width(
+            left_truncated_time,
+            left_truncated,
+            baseline=Baseline.constant(0.0),
+        )
+
+    single_time = np.asarray([1.0], dtype=np.float64)
+    single_intensity = np.asarray([2.0], dtype=np.float64)
+    apex = find_apex(single_time, single_intensity)
+    with pytest.raises(PeakGeometryError, match="leading edge"):
+        half_height_width(
+            single_time,
+            single_intensity,
+            baseline=Baseline.constant(0.0),
+            apex=apex,
+        )
+
+    time, intensity = _gaussian_grid()
+    apex = find_apex(time, intensity, baseline=Baseline.constant(0.0))
+    with pytest.raises(PeakGeometryError, match="not above the baseline"):
+        half_height_width(
+            time,
+            intensity,
+            baseline=Baseline.constant(2.0),
+            apex=apex,
+        )
+
+
+def test_metric_undefined_inputs_are_refused() -> None:
+    with pytest.raises(MetricInputError):
+        plate_number(apex_time=0.0, half_height_width=0.1)
+    with pytest.raises(MetricInputError):
+        plate_number(apex_time=1.0, half_height_width=float("nan"))
+    with pytest.raises(MetricInputError):
+        resolution(
+            first_apex_time=1.2,
+            first_half_height_width=0.1,
+            second_apex_time=1.1,
+            second_half_height_width=0.1,
+        )
+    with pytest.raises(MetricInputError):
+        symmetry_factor(width_at_5pct=0.2, front_distance_at_5pct=0.21)
+    with pytest.raises(MetricInputError):
+        capacity_factor(apex_time=1.0, void_time=0.0)
+    with pytest.raises(MetricInputError):
+        capacity_factor(apex_time=0.9, void_time=1.0)
+    with pytest.raises(MetricInputError):
+        selectivity(
+            first_apex_time=0.2,
+            second_apex_time=1.0,
+            void_time=0.3,
+        )
+    with pytest.raises(MetricInputError):
+        peak_to_valley(
+            first_apex_intensity=1.0,
+            second_apex_intensity=0.8,
+            valley_intensity=0.85,
+            baseline_intensity=0.0,
+        )
+    with pytest.raises(MetricInputError):
+        signal_to_noise(
+            signal_height=1.0,
+            blank_intensity=np.asarray([0.0, float("inf")], dtype=np.float64),
+        )
+    with pytest.raises(MetricInputError):
+        signal_to_noise(
+            signal_height=1.0,
+            blank_intensity=np.asarray([2.0, 2.0], dtype=np.float64),
+        )
+    with pytest.raises(MetricInputError):
+        rsd_replicates([1.0])
+    with pytest.raises(MetricInputError):
+        rsd_replicates([1.0, float("nan")])
+    with pytest.raises(MetricInputError):
+        rsd_replicates([-2.0, -1.0])

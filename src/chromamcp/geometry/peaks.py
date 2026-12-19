@@ -134,9 +134,11 @@ def find_apex(
     The maximum is refined by three-point parabolic interpolation when it is an
     interior sample and the three points are concave; otherwise the discrete
     sample maximum is returned with ``interpolated=False``.  If several samples
-    tie at the maximum, they must form one contiguous run: an adjacent tie (a
-    peak sampled half-way between two samples) remains interpolable, while
-    separated equal maxima make the apex ambiguous and are refused.
+    tie at the maximum, they must form one contiguous run: a tie of exactly two
+    adjacent samples (a peak sampled half-way between two samples) remains
+    interpolable.  Separated equal maxima, a constant window, and a flat-topped
+    run of three or more equal maxima have no unique apex and are refused rather
+    than fitted with a vertex above the observed plateau.
     """
     _validate_trace(time, intensity)
     n = int(time.size)
@@ -154,6 +156,11 @@ def find_apex(
         raise PeakGeometryError(
             "the apex window contains more than one separated maximum; supply a "
             "window that delimits a single peak."
+        )
+    if len(maxima) > 2 or (len(maxima) > 1 and len(maxima) == section.size):
+        raise PeakGeometryError(
+            "the apex window has a flat maximum spanning more than two samples; "
+            "no unique apex is defined on that plateau."
         )
 
     if left_index < index < right:
