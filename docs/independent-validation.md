@@ -13,11 +13,11 @@ caller's trace remains `not-evaluated`.
 | Item | Value |
 |---|---|
 | Baseline commit | `c682e710b1d36822485a26e40c64de13a19319bb` (`origin/main`, short `c682e71`) |
-| Branch | `validation/independent-chromatographic` |
-| Candidate commit | the commit containing this note on that branch; its full SHA is reported in the handoff and by `git rev-parse HEAD` |
+| Branch | `consolidation/closeout` (from baseline `c682e71`; integrates the local independent-check commit `68adee5e4a2f0b6627c1085587dcceab787163d1`) |
+| Candidate commit | the commit containing this note on that branch; its full SHA is reported in the closeout and by `git rev-parse HEAD` |
 | Synthetic suite | `tests/independent/` — `reference.py`, `test_synthetic_reference.py`, `test_robustness.py`, `test_mcp_interface.py` |
 | Baseline gate | `make check` passed at `c682e71`: ruff format 76 files, ruff check passed, mypy passed, basedpyright 0 errors, pytest `321 passed in 23.27s` |
-| Candidate gate | `make check` passed on the candidate tree: ruff format 82 files, ruff check passed, mypy 58 source files success, basedpyright 0 errors, pytest `368 passed in 17.95s` |
+| Candidate gate | `make check` passed on the candidate tree: ruff format 82 files already formatted, ruff check passed, mypy `Success: no issues found in 58 source files`, basedpyright `0 errors, 0 warnings, 0 notes`, pytest `369 passed` |
 
 Reproduce the independent suite alone:
 
@@ -119,6 +119,7 @@ now has a regression test in `tests/independent/test_robustness.py`.
 | `Baseline` accepted `NaN`/infinite intercept or slope, and `Baseline.through` could create a non-finite line from non-finite or overflowing anchors; `find_apex` then returned an apex instead of refusing | `Baseline` and `Baseline.through` refuse non-finite coefficients and arithmetic | `test_non_finite_baselines_and_anchor_arithmetic_are_refused` |
 | `resolve_baseline` accepted negative indices by wraparound, raised a raw `IndexError` for out-of-range indices, accepted missing `valley_index`, and could build a `NaN` baseline from non-finite traces | `resolve_baseline` checks 1-D equal shape, non-empty finite trace, strictly increasing time, integer in-range anchors and valley index; `TANGENT_SKIM` stays refused | `test_resolve_baseline_refuses_bad_trace_shape_and_indices`, `test_separated_equal_maxima_and_tangent_skim_are_refused` |
 | `signal_to_noise` accepted a 2-D blank array (returning a numeric value from flattened samples) while other vector metrics require 1-D | Non-1-D blank is refused as `MetricInputError` | `test_signal_to_noise_refuses_non_vector_blank` |
+| `width_at_height` could select crossings on neighbouring peaks when the requested level exceeded an interpolated apex's discrete sample (e.g. fraction `0.99` on a noisy multi-peak window) | A requested level above the discrete apex sample is refused; linear crossings are not selected against another feature | `test_width_refuses_level_above_apex_sample_instead_of_other_peaks` |
 
 ## Not established by this suite
 

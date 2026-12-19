@@ -41,6 +41,8 @@ non-negative integers. A missing, invalid, or mismatched count is refused.
 
 The reader does not resolve `referenceableParamGroupRef`; chromatogram content
 using those references is refused with a request to re-export parameters inline.
+An array that declares both 32-bit and 64-bit precision terms, or both zlib
+compression and no-compression terms, is refused rather than choosing one.
 The official [HUPO-PSI indexed mzML schema](https://github.com/HUPO-PSI/mzML/blob/master/schema/schema_1.1/mzML1.1.1_idx.xsd)
 defines `indexedmzML` as a container for mzML plus index content. This reader
 refuses that wrapper and asks for plain mzML. It does not inspect spectra,

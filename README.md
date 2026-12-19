@@ -40,7 +40,7 @@ uv sync --extra dev --locked
 make check
 ```
 
-`make check` runs the same gate as CI: `ruff format --check`, `ruff check`, `mypy`, `basedpyright` and `pytest`. An isolated installed-wheel smoke check is described in `docs/m1-implemented-contract.md` and `docs/interoperability.md`.
+`make check` runs the same gate as CI: `ruff format --check`, `ruff check`, `mypy`, `basedpyright` and `pytest`. An isolated installed-wheel smoke check is described in `docs/m1-implemented-contract.md`.
 
 Engineering and maintenance rules live in `AGENTS.md`. Scientific claim limits are governed by `SOURCES.md` and `TOLERANCES.md`.
 

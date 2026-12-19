@@ -57,8 +57,9 @@ discrete apex is never presented as an interpolated one.
 
 A width at a fraction of height is the first crossing of that level, linearly interpolated between
 the bracketing samples, measured above an explicit baseline that is never defaulted to zero. A
-trace containing a non-finite sample is refused rather than measured around the gap. `TANGENT_SKIM`
-is refused, not approximated.
+requested level above the discrete apex sample is refused rather than bracketed against a
+neighbouring feature. A trace containing a non-finite sample is refused rather than measured around
+the gap. `TANGENT_SKIM` is refused, not approximated.
 
 ## The panel
 
@@ -154,6 +155,25 @@ synthetic check suite with its own reference formulas, derived tolerances, refus
 over-the-wire MCP checks; its applicability remains synthetic and `not-evaluated` for any caller
 trace.
 
+## Packaging and isolated installation check
+
+From a synced checkout, build the distribution and install the wheel into an
+empty isolated environment:
+
+```sh
+uv build
+tmp=$(mktemp -d)
+uv venv "$tmp/venv" --python 3.13
+uv pip install --python "$tmp/venv/bin/python" dist/chromamcp-0.0.1-py3-none-any.whl
+"$tmp/venv/bin/python" -c "import chromamcp; print(chromamcp.__version__, chromamcp.__file__)"
+```
+
+The wheel carries the typed `chromamcp` package (`py.typed`), `LICENSE`, and only
+the declared runtime dependency metadata; tests are not included in the wheel.
+The smoke check imports the installed package from `site-packages`, measures a
+synthetic Gaussian and starts the stdio server to complete `initialize` and
+`tools/list`.
+
 ## What is not established
 
 - Numerical estimator behaviour is tested on synthetic fixtures. ChromaMCP has not been evaluated
@@ -165,7 +185,7 @@ trace.
   claim about method performance leaves this repository.
 - Applicability of any recorded bound to an arbitrary trace is `not-evaluated`.
 - Bounded sequence evaluation is implemented in `docs/sequence-evaluation.md`;
-  longitudinal trend/drift evaluation remains absent.
+  bounded longitudinal QC is implemented in `docs/longitudinal-qc.md`.
 
 Some docstrings cite milestone briefs that are private to the maintainer and are not distributed
 with this repository. Those citations identify an internal decision; they are not documents a

@@ -205,6 +205,8 @@ def width_at_height(
     ``0.05`` the 5 %-height width the symmetry factor is defined on.  The
     baseline is required — the width is never measured against zero by default.
     If no apex is supplied, selection uses this same baseline-adjusted trace.
+    A level above the discrete apex sample is refused: sample-to-sample linear
+    interpolation cannot bracket it on both sides without an additional model.
     """
     _validate_trace(time, intensity)
     if not 0.0 < fraction < 1.0:
@@ -219,6 +221,11 @@ def width_at_height(
             "the apex is not above the baseline, so no height is defined."
         )
     level = fraction * height
+    if above[apex.index] < level:
+        raise PeakGeometryError(
+            "the measured level exceeds the apex sample; linear crossings "
+            "cannot be bracketed on both sides without another model."
+        )
 
     left_time = _left_crossing(time, above, apex.index, level)
     right_time = _right_crossing(time, above, apex.index, level)

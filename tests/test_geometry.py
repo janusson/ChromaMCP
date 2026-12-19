@@ -253,3 +253,13 @@ def test_width_not_bracketed_is_refused() -> None:
     ramp = time.copy()
     with pytest.raises(PeakGeometryError):
         width_at_height(time, ramp, fraction=0.05, baseline=Baseline.constant(0.0))
+
+
+def test_width_refuses_level_above_apex_sample_instead_of_other_peaks() -> None:
+    time = np.arange(8.0)
+    intensity = np.array([0.0, 11.0, 0.0, 9.0, 10.0, 0.0, 11.0, 0.0])
+    baseline = Baseline.constant(0.0)
+    apex = find_apex(time, intensity, baseline=baseline, left_index=2, right_index=5)
+    assert apex.interpolated
+    with pytest.raises(PeakGeometryError, match="apex sample"):
+        width_at_height(time, intensity, fraction=0.99, baseline=baseline, apex=apex)
