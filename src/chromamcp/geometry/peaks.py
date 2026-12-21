@@ -27,6 +27,8 @@ module state.
 
 from __future__ import annotations
 
+import math
+import numbers
 from dataclasses import dataclass
 
 import numpy as np
@@ -107,8 +109,13 @@ def _validate_trace(time: NDArray[np.float64], intensity: NDArray[np.float64]) -
         raise PeakGeometryError("the trace is empty.")
     if not bool(np.all(np.isfinite(time))):
         raise PeakGeometryError("time contains non-finite values.")
-    if time.size > 1 and not bool(np.all(np.diff(time) > 0.0)):
-        raise PeakGeometryError("time must be strictly increasing.")
+    if time.size > 1:
+        with np.errstate(over="ignore", invalid="ignore"):
+            steps = np.diff(time)
+        if not bool(np.all(np.isfinite(steps) & (steps > 0.0))):
+            raise PeakGeometryError(
+                "time must be strictly increasing with finite steps."
+            )
     if not bool(np.all(np.isfinite(intensity))):
         raise PeakGeometryError(
             "intensity contains non-finite values; a trace with a gap has no "
@@ -147,7 +154,10 @@ def find_apex(
         raise PeakGeometryError(
             "the apex window must satisfy 0 <= left_index <= right_index < n."
         )
-    adjusted = intensity if baseline is None else intensity - baseline.values(time)
+    with np.errstate(over="ignore", invalid="ignore"):
+        adjusted = intensity if baseline is None else intensity - baseline.values(time)
+    if not bool(np.all(np.isfinite(adjusted))):
+        raise PeakGeometryError("baseline subtraction produced non-finite values.")
     section = adjusted[left_index : right + 1]
     index = left_index + int(np.argmax(section))
     maximum = float(np.max(section))
@@ -175,11 +185,17 @@ def find_apex(
         if vertex is not None and float(time[index - 1]) < vertex[0] < float(
             time[index + 1]
         ):
+            baseline_at_vertex = 0.0 if baseline is None else baseline.value(vertex[0])
+            with np.errstate(over="ignore", invalid="ignore"):
+                apex_intensity = float(vertex[1] + baseline_at_vertex)
+            if not math.isfinite(apex_intensity):
+                raise PeakGeometryError(
+                    "apex arithmetic produced a non-finite intensity."
+                )
             return Apex(
                 index=index,
                 time=vertex[0],
-                intensity=vertex[1]
-                + (0.0 if baseline is None else baseline.value(vertex[0])),
+                intensity=apex_intensity,
                 interpolated=True,
             )
 
@@ -213,14 +229,25 @@ def width_at_height(
         raise PeakGeometryError("fraction must be strictly between 0 and 1.")
     if apex is None:
         apex = find_apex(time, intensity, baseline=baseline)
+    else:
+        _validate_apex(apex, int(time.size))
 
-    above = intensity - baseline.values(time)
-    height = apex.intensity - baseline.value(apex.time)
+    with np.errstate(over="ignore", invalid="ignore"):
+        above = intensity - baseline.values(time)
+    if not bool(np.all(np.isfinite(above))):
+        raise PeakGeometryError("baseline subtraction produced non-finite values.")
+    baseline_at_apex = baseline.value(apex.time)
+    with np.errstate(over="ignore", invalid="ignore"):
+        height = float(apex.intensity - baseline_at_apex)
+    if not math.isfinite(height):
+        raise PeakGeometryError("peak height arithmetic produced a non-finite value.")
     if height <= 0.0:
         raise PeakGeometryError(
             "the apex is not above the baseline, so no height is defined."
         )
     level = fraction * height
+    if not math.isfinite(level):
+        raise PeakGeometryError("peak level arithmetic produced a non-finite value.")
     if above[apex.index] < level:
         raise PeakGeometryError(
             "the measured level exceeds the apex sample; linear crossings "
@@ -229,6 +256,10 @@ def width_at_height(
 
     left_time = _left_crossing(time, above, apex.index, level)
     right_time = _right_crossing(time, above, apex.index, level)
+    with np.errstate(over="ignore", invalid="ignore"):
+        width = float(right_time - left_time)
+    if not math.isfinite(width):
+        raise PeakGeometryError("peak width arithmetic produced a non-finite value.")
     return PeakWidth(
         fraction=fraction,
         apex_time=apex.time,
@@ -267,6 +298,17 @@ def five_percent_width(
 # ---------------------------------------------------------------------------
 # Internals
 # ---------------------------------------------------------------------------
+def _validate_apex(apex: Apex, size: int) -> None:
+    if not (
+        isinstance(apex.index, numbers.Integral) and not isinstance(apex.index, bool)
+    ):
+        raise PeakGeometryError("apex.index must be an integer.")
+    if not 0 <= int(apex.index) < size:
+        raise PeakGeometryError("apex.index must satisfy 0 <= index < len(time).")
+    if not (math.isfinite(apex.time) and math.isfinite(apex.intensity)):
+        raise PeakGeometryError("apex time and intensity must be finite.")
+
+
 def _parabolic_vertex(
     t0: float, y0: float, t1: float, y1: float, t2: float, y2: float
 ) -> tuple[float, float] | None:
@@ -274,16 +316,28 @@ def _parabolic_vertex(
 
     ``None`` is returned when the triple is not concave (no maximum), so the
     caller falls back to the discrete apex rather than reporting a minimum.
+    Non-finite intermediate or final arithmetic is refused rather than
+    reported as a vertex or silently accepted as a fallback.
     """
-    d1 = (y1 - y0) / (t1 - t0)
-    d2 = (y2 - y1) / (t2 - t1)
-    a = (d2 - d1) / (t2 - t0)
+    with np.errstate(over="ignore", invalid="ignore"):
+        d1 = (y1 - y0) / (t1 - t0)
+        d2 = (y2 - y1) / (t2 - t1)
+        a = (d2 - d1) / (t2 - t0)
+    if not (math.isfinite(d1) and math.isfinite(d2) and math.isfinite(a)):
+        raise PeakGeometryError(
+            "parabolic interpolation arithmetic produced a non-finite value."
+        )
     if a >= 0.0:
         return None
-    vertex_time = 0.5 * (t0 + t1) - d1 / (2.0 * a)
-    vertex_intensity = (
-        y0 + d1 * (vertex_time - t0) + a * (vertex_time - t0) * (vertex_time - t1)
-    )
+    with np.errstate(over="ignore", invalid="ignore"):
+        vertex_time = 0.5 * (t0 + t1) - d1 / (2.0 * a)
+        vertex_intensity = (
+            y0 + d1 * (vertex_time - t0) + a * (vertex_time - t0) * (vertex_time - t1)
+        )
+    if not (math.isfinite(vertex_time) and math.isfinite(vertex_intensity)):
+        raise PeakGeometryError(
+            "parabolic interpolation arithmetic produced a non-finite vertex."
+        )
     return vertex_time, vertex_intensity
 
 
@@ -295,9 +349,13 @@ def _left_crossing(
 ) -> float:
     for i in range(apex_index, 0, -1):
         if above[i] >= level >= above[i - 1]:
-            span = above[i] - above[i - 1]
-            fraction = 0.0 if span == 0.0 else (above[i] - level) / span
-            return float(time[i] + fraction * (time[i - 1] - time[i]))
+            return _interpolated_crossing(
+                float(time[i]),
+                float(above[i]),
+                float(time[i - 1]),
+                float(above[i - 1]),
+                level,
+            )
     raise PeakGeometryError(
         "the peak's leading edge does not fall to the measured height within the trace."
     )
@@ -311,10 +369,37 @@ def _right_crossing(
 ) -> float:
     for i in range(apex_index, int(time.size) - 1):
         if above[i] >= level >= above[i + 1]:
-            span = above[i] - above[i + 1]
-            fraction = 0.0 if span == 0.0 else (above[i] - level) / span
-            return float(time[i] + fraction * (time[i + 1] - time[i]))
+            return _interpolated_crossing(
+                float(time[i]),
+                float(above[i]),
+                float(time[i + 1]),
+                float(above[i + 1]),
+                level,
+            )
     raise PeakGeometryError(
         "the peak's trailing edge does not fall to the measured height within "
         "the trace."
     )
+
+
+def _interpolated_crossing(
+    time_high: float,
+    above_high: float,
+    time_low: float,
+    above_low: float,
+    level: float,
+) -> float:
+    with np.errstate(over="ignore", invalid="ignore"):
+        span = above_high - above_low
+    if not math.isfinite(span):
+        raise PeakGeometryError(
+            "crossing interpolation arithmetic produced a non-finite span."
+        )
+    fraction = 0.0 if span == 0.0 else float((above_high - level) / span)
+    with np.errstate(over="ignore", invalid="ignore"):
+        crossing = float(time_high + fraction * (time_low - time_high))
+    if not (math.isfinite(fraction) and math.isfinite(crossing)):
+        raise PeakGeometryError(
+            "crossing interpolation arithmetic produced a non-finite value."
+        )
+    return crossing

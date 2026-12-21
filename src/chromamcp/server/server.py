@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import math
 import sys
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -178,6 +179,14 @@ def _metric(
     }
 
 
+def _finite_endpoint_range(low: float, high: float) -> list[float] | None:
+    low_value = float(low)
+    high_value = float(high)
+    if not (math.isfinite(low_value) and math.isfinite(high_value)):
+        return None
+    return [low_value, high_value]
+
+
 def _axes(chromatogram: Chromatogram) -> dict[str, object]:
     """Compact source-axis metadata; full source values stay with the handle."""
     return {
@@ -192,10 +201,9 @@ def _axes(chromatogram: Chromatogram) -> dict[str, object]:
             "conversion_factor_to_min": chromatogram.time_conversion_factor,
             "source_range": None
             if not chromatogram.n_points
-            else [
-                float(chromatogram.source_time[0]),
-                float(chromatogram.source_time[-1]),
-            ],
+            else _finite_endpoint_range(
+                chromatogram.source_time[0], chromatogram.source_time[-1]
+            ),
         },
         "intensity": {
             "unit": chromatogram.intensity_unit,
@@ -615,6 +623,11 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
             for item in chromatograms
             if item.n_points
         ]
+        time_min: list[float] | None = None
+        if spans and all(
+            math.isfinite(low) and math.isfinite(high) for low, high in spans
+        ):
+            time_min = [min(low for low, _ in spans), max(high for _, high in spans)]
         return {
             "schema_version": EVIDENCE_SCHEMA_VERSION,
             "reference": reference,
@@ -627,9 +640,7 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
             "n_channels": len(chromatograms),
             "n_points_total": sum(item.n_points for item in chromatograms),
             "n_bytes": payload["n_bytes"],
-            "time_min": None
-            if not spans
-            else [min(low for low, _ in spans), max(high for _, high in spans)],
+            "time_min": time_min,
             "channels": [
                 _channel(index, item) for index, item in enumerate(chromatograms)
             ],

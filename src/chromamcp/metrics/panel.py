@@ -34,7 +34,7 @@ from collections.abc import Sequence
 import numpy as np
 from numpy.typing import NDArray
 
-from chromamcp.errors import MetricInputError
+from chromamcp.errors import MetricInputError, PeakGeometryError
 from chromamcp.geometry import Baseline
 from chromamcp.metrics.result import MetricResult
 from chromamcp.metrics.tolerances import TOLERANCE
@@ -427,7 +427,12 @@ def peak_area(
     if not bool(np.all(np.isfinite(time_steps) & (time_steps > 0.0))):
         raise MetricInputError("time must increase strictly in the selected window.")
     with np.errstate(over="ignore", invalid="ignore"):
-        baseline_values = baseline.values(window_time)
+        try:
+            baseline_values = baseline.values(window_time)
+        except PeakGeometryError as exc:
+            raise MetricInputError(
+                "the baseline is non-finite in the selected window."
+            ) from exc
     if not bool(np.all(np.isfinite(baseline_values))):
         raise MetricInputError("the baseline is non-finite in the selected window.")
     with np.errstate(over="ignore", invalid="ignore"):

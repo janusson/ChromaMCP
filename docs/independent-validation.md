@@ -12,12 +12,14 @@ caller's trace remains `not-evaluated`.
 
 | Item | Value |
 |---|---|
-| Baseline commit | `c682e710b1d36822485a26e40c64de13a19319bb` (`origin/main`, short `c682e71`) |
-| Branch | `consolidation/closeout` (from baseline `c682e71`; integrates the local independent-check commit `68adee5e4a2f0b6627c1085587dcceab787163d1`) |
-| Candidate commit | the commit containing this note on that branch; its full SHA is reported in the closeout and by `git rev-parse HEAD` |
+| Baseline commit | `d135af7e0f1e13541d8e7c89669fbc3aea3e42a0` (`origin/main` at qualification start) |
+| Branch | `qualify/scientific-closeout`, based on the baseline above |
+| Candidate commit | `git rev-parse HEAD` for the commit containing this note; qualification is bound to that full SHA |
 | Synthetic suite | `tests/independent/` — `reference.py`, `test_synthetic_reference.py`, `test_robustness.py`, `test_mcp_interface.py` |
-| Baseline gate | `make check` passed at `c682e71`: ruff format 76 files, ruff check passed, mypy passed, basedpyright 0 errors, pytest `321 passed in 23.27s` |
-| Candidate gate | `make check` passed on the candidate tree: ruff format 82 files already formatted, ruff check passed, mypy `Success: no issues found in 58 source files`, basedpyright `0 errors, 0 warnings, 0 notes`, pytest `369 passed` |
+| Baseline gate | Baseline evidence is recorded in prior qualification history; the current baseline SHA is `d135af7` |
+| Candidate gate | `make check`: `uv sync --extra dev` resolved 56 packages / checked 53; Ruff format 82 files already formatted; Ruff passed; mypy 58 source files passed; basedpyright 0 errors/warnings/notes; pytest `377 passed in 18.58s` |
+| Package build/install | `uv build --out-dir ...` built sdist and wheel; wheel installed in a fresh Python 3.13 environment and imported as version `0.0.1` from its site-packages |
+| Dependency audit | `uv audit`: no known vulnerabilities or adverse project statuses in 55 packages; GitHub Dependabot reports the merged `opentelemetry-api` medium alert as fixed |
 
 Reproduce the independent suite alone:
 
@@ -120,6 +122,9 @@ now has a regression test in `tests/independent/test_robustness.py`.
 | `resolve_baseline` accepted negative indices by wraparound, raised a raw `IndexError` for out-of-range indices, accepted missing `valley_index`, and could build a `NaN` baseline from non-finite traces | `resolve_baseline` checks 1-D equal shape, non-empty finite trace, strictly increasing time, integer in-range anchors and valley index; `TANGENT_SKIM` stays refused | `test_resolve_baseline_refuses_bad_trace_shape_and_indices`, `test_separated_equal_maxima_and_tangent_skim_are_refused` |
 | `signal_to_noise` accepted a 2-D blank array (returning a numeric value from flattened samples) while other vector metrics require 1-D | Non-1-D blank is refused as `MetricInputError` | `test_signal_to_noise_refuses_non_vector_blank` |
 | `width_at_height` could select crossings on neighbouring peaks when the requested level exceeded an interpolated apex's discrete sample (e.g. fraction `0.99` on a noisy multi-peak window) | A requested level above the discrete apex sample is refused; linear crossings are not selected against another feature | `test_width_refuses_level_above_apex_sample_instead_of_other_peaks` |
+| Finite inputs could overflow during baseline evaluation/subtraction, parabolic apex interpolation, width level/crossing arithmetic or time-step calculation, yielding non-finite results, warnings or a misleading zero width | Geometry and baseline operations refuse non-finite intermediate results with `PeakGeometryError`; `peak_area` translates baseline evaluation failure to `MetricInputError` | `test_geometry_refuses_overflowing_apex_and_width_arithmetic`, `test_geometry_and_baseline_refuse_overflowing_time_steps`, `test_non_finite_baselines_and_anchor_arithmetic_are_refused` |
+| A caller-supplied apex with an out-of-range index could leak `IndexError` or wrap a negative index; non-finite apex fields were not refused | `width_at_height` checks supplied apex index and finite fields before use | `test_width_at_height_validates_a_supplied_apex` |
+| Non-finite time endpoints could appear as non-standard `NaN`/`Infinity` tokens in MCP axis metadata and summary ranges | Non-finite endpoint ranges and summary spans are emitted as JSON `null`; peak integration remains an explicit refusal | `test_nonfinite_time_endpoints_emit_valid_json_and_null_ranges` |
 
 ## Not established by this suite
 
@@ -136,3 +141,7 @@ now has a regression test in `tests/independent/test_robustness.py`.
 - Tolerances depend on the stated grids, peak models and noise scale. Extending
   the bounds to other sampling rates, asymmetric peak models, detector drift or
   overlapping peaks requires new independent evidence.
+- Malformed JSON-RPC and a 1,000-window request were probed through the real
+  stdio server: malformed JSON received no response but the process remained
+  usable; 1,000 windows completed in approximately 0.17 s on the local synthetic
+  fixture. This is a bounded spot check, not a general performance result.

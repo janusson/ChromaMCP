@@ -454,6 +454,67 @@ def test_two_peak_panel_resolution_selectivity_and_handle_refusal(
         )
 
 
+@pytest.mark.parametrize(
+    "time",
+    [
+        [math.nan, 1.0, 2.0, 3.0],
+        [0.0, 1.0, 2.0, math.inf],
+    ],
+)
+def test_nonfinite_time_endpoints_emit_valid_json_and_null_ranges(
+    tmp_path: Path, time: list[float]
+) -> None:
+    path = _write(
+        tmp_path,
+        _document(
+            [
+                _chromatogram(
+                    "tic",
+                    kind_accession=_ACC_TIC,
+                    kind_name="total ion chromatogram",
+                    time=time,
+                    intensity=[1.0] * len(time),
+                )
+            ]
+        ),
+        "nonfinite-time.mzML",
+    )
+
+    def reject_constant(token: str) -> None:
+        raise AssertionError(f"non-standard JSON token reached the wire: {token}")
+
+    with _server(tmp_path) as server:
+        loaded_result = server.call("load_chromatogram", {"path": str(path)})
+        assert loaded_result["isError"] is False
+        loaded_text = _text(loaded_result)
+        json.loads(loaded_text, parse_constant=reject_constant)
+        loaded = json.loads(loaded_text)
+        assert loaded["channels"][0]["axes"]["time"]["source_range"] is None
+        assert loaded["provenance"]["axes"][0]["time"]["source_range"] is None
+
+        summary_result = server.call(
+            "summarise_chromatogram",
+            {"reference": str(loaded["reference"])},
+        )
+        assert summary_result["isError"] is False
+        summary_text = _text(summary_result)
+        json.loads(summary_text, parse_constant=reject_constant)
+        summary = json.loads(summary_text)
+        assert summary["time_min"] is None
+        assert summary["channels"][0]["axes"]["time"]["source_range"] is None
+
+        peaks = server.call(
+            "integrate_peaks",
+            {
+                "reference": str(loaded["reference"]),
+                "channel": 0,
+                "windows": [[0, len(time) - 1]],
+            },
+        )
+        assert peaks["isError"] is True
+        assert "non-finite" in _text(peaks)
+
+
 def test_refusals_and_empty_peak_table_are_explicit_over_the_wire(
     tmp_path: Path,
 ) -> None:
