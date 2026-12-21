@@ -106,13 +106,33 @@ class Baseline:
         return cls(intercept, slope)
 
     def value(self, time: float) -> float:
-        """The baseline intensity at a single *time*."""
-        return self.intercept + self.slope * time
+        """The baseline intensity at a single *time*.
+
+        Raises :class:`~chromamcp.errors.PeakGeometryError` if the finite line
+        evaluated at *time* overflows or otherwise becomes non-finite.
+        """
+        with np.errstate(over="ignore", invalid="ignore"):
+            value = float(
+                np.float64(self.intercept) + np.float64(self.slope) * np.float64(time)
+            )
+        if not math.isfinite(value):
+            raise PeakGeometryError(
+                f"baseline evaluation produced a non-finite value at time={time!r}."
+            )
+        return value
 
     def values(self, time: NDArray[np.float64]) -> NDArray[np.float64]:
-        """The baseline intensity at each point of a *time* array."""
-        values = self.intercept + self.slope * time
-        return np.asarray(values, dtype=np.float64)
+        """The baseline intensity at each point of a *time* array.
+
+        Raises :class:`~chromamcp.errors.PeakGeometryError` if evaluation at
+        any point becomes non-finite.
+        """
+        grid = np.asarray(time, dtype=np.float64)
+        with np.errstate(over="ignore", invalid="ignore"):
+            values = np.asarray(self.intercept + self.slope * grid, dtype=np.float64)
+        if not bool(np.all(np.isfinite(values))):
+            raise PeakGeometryError("baseline evaluation produced non-finite values.")
+        return values
 
 
 def _is_index(value: object) -> bool:
@@ -150,8 +170,13 @@ def resolve_baseline(
         raise PeakGeometryError("the trace is empty.")
     if not bool(np.all(np.isfinite(grid))):
         raise PeakGeometryError("time contains non-finite values.")
-    if grid.size > 1 and not bool(np.all(np.diff(grid) > 0.0)):
-        raise PeakGeometryError("time must be strictly increasing.")
+    if grid.size > 1:
+        with np.errstate(over="ignore", invalid="ignore"):
+            steps = np.diff(grid)
+        if not bool(np.all(np.isfinite(steps) & (steps > 0.0))):
+            raise PeakGeometryError(
+                "time must be strictly increasing with finite steps."
+            )
     if not bool(np.all(np.isfinite(values))):
         raise PeakGeometryError(
             "intensity contains non-finite values; a trace with a gap has no "

@@ -8,6 +8,7 @@ from numpy.typing import NDArray
 
 from chromamcp.errors import MetricInputError, PeakGeometryError
 from chromamcp.geometry import (
+    Apex,
     Baseline,
     BaselineRule,
     find_apex,
@@ -109,6 +110,12 @@ def test_non_finite_baselines_and_anchor_arithmetic_are_refused() -> None:
     with pytest.raises(PeakGeometryError):
         # Slope arithmetic overflows to a non-finite line coefficient.
         Baseline.through(0.0, 1.0e308, 1.0e-300, 0.0)
+    with pytest.raises(PeakGeometryError, match="baseline evaluation"):
+        Baseline(1.0e308, 1.0e308).value(1.0)
+    with pytest.raises(PeakGeometryError, match="baseline evaluation"):
+        Baseline(-1.0e308, -1.0e308).values(
+            np.asarray([0.0, 1.0, 2.0], dtype=np.float64)
+        )
 
     time, intensity = _gaussian_grid()
     intensity[0] = float("nan")
@@ -119,6 +126,94 @@ def test_non_finite_baselines_and_anchor_arithmetic_are_refused() -> None:
             intensity,
             left_index=0,
             right_index=int(time.size) - 1,
+        )
+
+
+def test_geometry_refuses_overflowing_apex_and_width_arithmetic() -> None:
+    time = np.asarray([0.0, 1.0, 2.0], dtype=np.float64)
+    with pytest.raises(PeakGeometryError, match="parabolic interpolation"):
+        find_apex(
+            time,
+            np.asarray([-5.0e307, 1.0e308, -5.0e307], dtype=np.float64),
+            baseline=Baseline.constant(0.0),
+        )
+    with pytest.raises(PeakGeometryError, match="baseline subtraction"):
+        find_apex(
+            time,
+            np.asarray([0.0, 1.0e308, 0.0], dtype=np.float64),
+            baseline=Baseline.constant(-1.0e308),
+        )
+    with pytest.raises(PeakGeometryError, match="baseline evaluation"):
+        find_apex(
+            time,
+            np.asarray([0.0, 1.0, 0.0], dtype=np.float64),
+            baseline=Baseline(-1.0e308, -1.0e308),
+        )
+
+    with pytest.raises(PeakGeometryError, match="peak height"):
+        width_at_height(
+            time,
+            np.asarray([0.0, 1.0, 0.0], dtype=np.float64),
+            fraction=0.5,
+            baseline=Baseline.constant(-1.0e308),
+            apex=Apex(index=1, time=1.0, intensity=1.0e308, interpolated=False),
+        )
+
+    wide_time = np.asarray([-1.0e308, 0.0, 1.0e308], dtype=np.float64)
+    wide_intensity = np.asarray([-1.0e308, 1.0e308, -1.0e308], dtype=np.float64)
+    with pytest.raises(PeakGeometryError, match="non-finite span"):
+        width_at_height(
+            wide_time,
+            wide_intensity,
+            fraction=0.5,
+            baseline=Baseline.constant(0.0),
+            apex=Apex(index=1, time=0.0, intensity=1.0e308, interpolated=False),
+        )
+
+    with pytest.raises(MetricInputError, match="baseline is non-finite"):
+        peak_area(
+            time,
+            np.asarray([0.0, 1.0, 0.0], dtype=np.float64),
+            baseline=Baseline(-1.0e308, -1.0e308),
+            left_index=0,
+            right_index=2,
+        )
+
+
+@pytest.mark.parametrize(
+    "apex",
+    [
+        Apex(index=3, time=1.0, intensity=1.0, interpolated=False),
+        Apex(index=-1, time=1.0, intensity=1.0, interpolated=False),
+        Apex(index=1, time=float("nan"), intensity=1.0, interpolated=False),
+        Apex(index=1, time=1.0, intensity=float("inf"), interpolated=False),
+    ],
+)
+def test_width_at_height_validates_a_supplied_apex(apex: Apex) -> None:
+    time = np.asarray([0.0, 1.0, 2.0], dtype=np.float64)
+    intensity = np.asarray([0.0, 1.0, 0.0], dtype=np.float64)
+    with pytest.raises(PeakGeometryError):
+        width_at_height(
+            time,
+            intensity,
+            fraction=0.5,
+            baseline=Baseline.constant(0.0),
+            apex=apex,
+        )
+
+
+def test_geometry_and_baseline_refuse_overflowing_time_steps() -> None:
+    time = np.asarray([-1.0e308, 1.0e308], dtype=np.float64)
+    intensity = np.asarray([0.0, 1.0], dtype=np.float64)
+    with pytest.raises(PeakGeometryError, match="finite steps"):
+        find_apex(time, intensity)
+    with pytest.raises(PeakGeometryError, match="finite steps"):
+        resolve_baseline(
+            BaselineRule.LINEAR,
+            time,
+            intensity,
+            left_index=0,
+            right_index=1,
         )
 
 
