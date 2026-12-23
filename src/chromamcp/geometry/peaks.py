@@ -230,7 +230,7 @@ def width_at_height(
     if apex is None:
         apex = find_apex(time, intensity, baseline=baseline)
     else:
-        _validate_apex(apex, int(time.size))
+        _validate_apex(apex, time)
 
     with np.errstate(over="ignore", invalid="ignore"):
         above = intensity - baseline.values(time)
@@ -248,14 +248,30 @@ def width_at_height(
     level = fraction * height
     if not math.isfinite(level):
         raise PeakGeometryError("peak level arithmetic produced a non-finite value.")
+    with np.errstate(over="ignore", invalid="ignore"):
+        apex_above = float(apex.intensity - baseline_at_apex)
+    if not math.isfinite(apex_above):
+        raise PeakGeometryError("apex height arithmetic produced a non-finite value.")
     if above[apex.index] < level:
         raise PeakGeometryError(
             "the measured level exceeds the apex sample; linear crossings "
             "cannot be bracketed on both sides without another model."
         )
+    sampled_apex_time = float(time[apex.index])
+    sampled_apex_above = float(above[apex.index])
+    crossing_apex_time = apex.time if apex.interpolated else sampled_apex_time
+    crossing_apex_above = apex_above if apex.interpolated else sampled_apex_above
 
-    left_time = _left_crossing(time, above, apex.index, level)
-    right_time = _right_crossing(time, above, apex.index, level)
+    left_time = _left_crossing(
+        time, above, apex.index, crossing_apex_time, crossing_apex_above, level
+    )
+    right_time = _right_crossing(
+        time, above, apex.index, crossing_apex_time, crossing_apex_above, level
+    )
+    if not left_time < apex.time < right_time:
+        raise PeakGeometryError(
+            "the apex must lie strictly between the leading and trailing crossings."
+        )
     with np.errstate(over="ignore", invalid="ignore"):
         width = float(right_time - left_time)
     if not math.isfinite(width):
@@ -298,15 +314,21 @@ def five_percent_width(
 # ---------------------------------------------------------------------------
 # Internals
 # ---------------------------------------------------------------------------
-def _validate_apex(apex: Apex, size: int) -> None:
+def _validate_apex(apex: Apex, time: NDArray[np.float64]) -> None:
     if not (
         isinstance(apex.index, numbers.Integral) and not isinstance(apex.index, bool)
     ):
         raise PeakGeometryError("apex.index must be an integer.")
-    if not 0 <= int(apex.index) < size:
+    if not 0 <= int(apex.index) < time.size:
         raise PeakGeometryError("apex.index must satisfy 0 <= index < len(time).")
     if not (math.isfinite(apex.time) and math.isfinite(apex.intensity)):
         raise PeakGeometryError("apex time and intensity must be finite.")
+    if not apex.interpolated:
+        index = int(apex.index)
+        if apex.time != float(time[index]):
+            raise PeakGeometryError(
+                "a non-interpolated apex time must match the time at its index."
+            )
 
 
 def _parabolic_vertex(
@@ -345,17 +367,23 @@ def _left_crossing(
     time: NDArray[np.float64],
     above: NDArray[np.float64],
     apex_index: int,
+    apex_time: float,
+    apex_above: float,
     level: float,
 ) -> float:
+    high_time = apex_time
+    high_above = apex_above
     for i in range(apex_index, 0, -1):
-        if above[i] >= level >= above[i - 1]:
+        if high_above >= level >= above[i - 1]:
             return _interpolated_crossing(
-                float(time[i]),
-                float(above[i]),
+                high_time,
+                high_above,
                 float(time[i - 1]),
                 float(above[i - 1]),
                 level,
             )
+        high_time = float(time[i - 1])
+        high_above = float(above[i - 1])
     raise PeakGeometryError(
         "the peak's leading edge does not fall to the measured height within the trace."
     )
@@ -365,17 +393,23 @@ def _right_crossing(
     time: NDArray[np.float64],
     above: NDArray[np.float64],
     apex_index: int,
+    apex_time: float,
+    apex_above: float,
     level: float,
 ) -> float:
+    low_time = apex_time
+    low_above = apex_above
     for i in range(apex_index, int(time.size) - 1):
-        if above[i] >= level >= above[i + 1]:
+        if low_above >= level >= above[i + 1]:
             return _interpolated_crossing(
-                float(time[i]),
-                float(above[i]),
+                low_time,
+                low_above,
                 float(time[i + 1]),
                 float(above[i + 1]),
                 level,
             )
+        low_time = float(time[i + 1])
+        low_above = float(above[i + 1])
     raise PeakGeometryError(
         "the peak's trailing edge does not fall to the measured height within "
         "the trace."

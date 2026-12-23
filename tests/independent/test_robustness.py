@@ -202,6 +202,62 @@ def test_width_at_height_validates_a_supplied_apex(apex: Apex) -> None:
         )
 
 
+def test_supplied_non_interpolated_apex_must_describe_this_trace() -> None:
+    time = np.asarray([0.0, 1.0, 2.0], dtype=np.float64)
+    intensity = np.asarray([0.0, 1.0, 0.0], dtype=np.float64)
+    baseline = Baseline.constant(0.0)
+
+    # Independently, the half-height crossings of this triangular trace are
+    # halfway from the apex sample to each zero-valued neighbour: 0.5 and 1.5.
+    expected_left = 0.5
+    expected_right = 1.5
+    expected_width = expected_right - expected_left
+    width = half_height_width(
+        time,
+        intensity,
+        baseline=baseline,
+        apex=Apex(index=1, time=1.0, intensity=1.0, interpolated=False),
+    )
+    assert width.left_time == expected_left
+    assert width.right_time == expected_right
+    assert width.width == expected_width
+
+    with pytest.raises(PeakGeometryError, match="must match the time at its index"):
+        half_height_width(
+            time,
+            intensity,
+            baseline=baseline,
+            apex=Apex(index=1, time=100.0, intensity=1.0, interpolated=False),
+        )
+
+
+def test_width_refuses_impossible_supplied_apex_geometry() -> None:
+    time = np.asarray([0.0, 1.0, 2.0], dtype=np.float64)
+    intensity = np.asarray([0.0, 1.0, 0.0], dtype=np.float64)
+    baseline = Baseline.constant(0.0)
+
+    # The trace's independent half-height crossings are 0.5 and 1.5.  An
+    # inconsistent supplied height of 2.0 makes both calculated crossings
+    # coincide at the apex sample, so it cannot define a positive width.
+    with pytest.raises(PeakGeometryError, match="strictly between"):
+        half_height_width(
+            time,
+            intensity,
+            baseline=baseline,
+            apex=Apex(index=1, time=1.0, intensity=2.0, interpolated=False),
+        )
+
+    # An interpolated apex far outside the trace cannot lie between the
+    # calculated leading and trailing crossings.
+    with pytest.raises(PeakGeometryError, match="strictly between"):
+        half_height_width(
+            time,
+            intensity,
+            baseline=baseline,
+            apex=Apex(index=1, time=100.0, intensity=1.0, interpolated=True),
+        )
+
+
 def test_geometry_and_baseline_refuse_overflowing_time_steps() -> None:
     time = np.asarray([-1.0e308, 1.0e308], dtype=np.float64)
     intensity = np.asarray([0.0, 1.0], dtype=np.float64)
