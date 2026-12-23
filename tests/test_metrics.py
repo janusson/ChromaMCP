@@ -132,6 +132,19 @@ def test_peak_area_trapezoid_over_baseline() -> None:
     assert result.unit == "unknown·min"
 
 
+def test_peak_area_avoids_intermediate_endpoint_sum_overflow() -> None:
+    result = peak_area(
+        np.asarray([0.0, 1.0e-308]),
+        np.asarray([1.0e308, 1.0e308]),
+        baseline=Baseline.constant(0.0),
+        left_index=0,
+        right_index=1,
+    )
+
+    # Constant signal: area = 1e308 intensity units × 1e-308 min = 1.
+    assert result.value == pytest.approx(1.0, rel=1e-12)
+
+
 def test_rsd_replicates_sample_standard_deviation() -> None:
     result = rsd_replicates([1.0, 2.0, 3.0, 4.0, 5.0])
     # sample sd 1.5811, mean 3 -> 52.7046 %
