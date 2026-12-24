@@ -437,9 +437,21 @@ def peak_area(
         raise MetricInputError("the baseline is non-finite in the selected window.")
     with np.errstate(over="ignore", invalid="ignore"):
         above = window_intensity - baseline_values
-        area = float(np.trapezoid(above, window_time))
     if not bool(np.all(np.isfinite(above))):
         raise MetricInputError("baseline subtraction produced non-finite values.")
+
+    # Scale each endpoint before adding so a finite interval area is not lost
+    # to overflow in the endpoint sum.
+    with np.errstate(over="ignore", invalid="ignore"):
+        interval_areas = 0.5 * above[:-1] * time_steps + 0.5 * above[1:] * time_steps
+    if not bool(np.all(np.isfinite(interval_areas))):
+        raise MetricInputError("peak_area arithmetic produced a non-finite value.")
+    try:
+        area = math.fsum(float(interval_area) for interval_area in interval_areas)
+    except OverflowError as exc:
+        raise MetricInputError(
+            "peak_area arithmetic produced a non-finite value."
+        ) from exc
     value = _require_finite_result("peak_area", area)
     return MetricResult(
         metric_id="peak_area",
