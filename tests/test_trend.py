@@ -898,6 +898,67 @@ def test_missing_baseline_observation_prevents_baseline_and_control(
     assert "baseline" in str(i_rule["reason"]).lower()
 
 
+def test_failed_sequence_in_reference_period_is_reported_as_missing(
+    tmp_path: Path,
+) -> None:
+    _ensure_criteria(tmp_path)
+    seq_good, criteria_file = _simple_observation(tmp_path, "good", main_height=10.0)
+    observations = [
+        _observation("base1", 1, seq_good, criteria_file),
+        _observation("base-failed", 2, "missing-sequence.yaml", criteria_file),
+        _observation("monitor", 3, seq_good, criteria_file),
+    ]
+    trend_path = _write_trend(
+        tmp_path,
+        series=[_series("height", "peak_height", peak="main")],
+        observations=observations,
+        reference_ids=["base1", "base-failed"],
+    )
+    result = evaluate_trend(trend_path, policy=FilesystemPolicy(tmp_path))
+    series = _series_result(result, "height")
+    baseline = series["baseline"]
+    assert baseline["status"] == "not-evaluated"
+    assert "reference period contains missing/not-evaluated" in str(baseline["reason"])
+    assert "mixes sequence method" not in str(baseline["reason"])
+    monitor = _obs_result(series, "monitor")
+    assert monitor["condition_change"] is None
+    i_rule = next(
+        rule
+        for rule in monitor["rules"]
+        if rule["rule_id"] == "individuals_moving_range_3sigma"
+    )
+    assert "baseline not estimated" in str(i_rule["reason"])
+
+
+def test_failed_monitored_sequence_does_not_claim_a_sequence_method_change(
+    tmp_path: Path,
+) -> None:
+    _ensure_criteria(tmp_path)
+    seq_good, criteria_file = _simple_observation(tmp_path, "good", main_height=10.0)
+    observations = [
+        _observation("base1", 1, seq_good, criteria_file),
+        _observation("base2", 2, seq_good, criteria_file),
+        _observation("monitor-failed", 3, "missing-sequence.yaml", criteria_file),
+    ]
+    trend_path = _write_trend(
+        tmp_path,
+        series=[_series("height", "peak_height", peak="main")],
+        observations=observations,
+        reference_ids=["base1", "base2"],
+    )
+    result = evaluate_trend(trend_path, policy=FilesystemPolicy(tmp_path))
+    series = _series_result(result, "height")
+    row = _obs_result(series, "monitor-failed")
+    assert row["status"] == "not-evaluated"
+    assert row["condition_change"] is None
+    i_rule = next(
+        rule
+        for rule in row["rules"]
+        if rule["rule_id"] == "individuals_moving_range_3sigma"
+    )
+    assert "observed value unavailable" in str(i_rule["reason"])
+
+
 def test_condition_and_unit_changes_are_explicit_not_silently_rebaselined(
     tmp_path: Path,
 ) -> None:
@@ -1115,6 +1176,32 @@ def test_out_of_order_input_is_evaluated_by_explicit_order_and_root_is_checked(
     outside.write_text(trend_path.read_text())
     with pytest.raises(PathEscapeError):
         evaluate_trend(outside, policy=FilesystemPolicy(tmp_path))
+
+
+def test_reference_period_ids_and_orders_are_chronological_and_parallel(
+    tmp_path: Path,
+) -> None:
+    observations = []
+    for index in (1, 2, 3):
+        obs_id = f"o{index}"
+        seq_name, criteria_file = _simple_observation(
+            tmp_path, obs_id, main_height=10.0 + index
+        )
+        observations.append(_observation(obs_id, index, seq_name, criteria_file))
+    trend_path = _write_trend(
+        tmp_path,
+        series=[_series("height", "peak_height", peak="main")],
+        observations=observations,
+        reference_ids=["o2", "o1"],
+    )
+    result = evaluate_trend(trend_path, policy=FilesystemPolicy(tmp_path))
+    expected = {"observation_ids": ["o1", "o2"], "orders": [1, 2]}
+    assert result["reference_period"] == expected
+    assert result["provenance"]["reference_period"] == expected
+    baseline = _series_result(result, "height")["baseline"]
+    assert baseline["observation_ids"] == ["o1", "o2"]
+    assert baseline["orders"] == [1, 2]
+    assert baseline["values"] == [11.0, 12.0]
 
 
 def test_trend_qc_installed_mcp_workflow(tmp_path: Path) -> None:
