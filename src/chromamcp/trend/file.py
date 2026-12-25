@@ -431,4 +431,9 @@ def _reference_ids(
             "reference_period observations must precede monitored observations; "
             "future observations cannot define the historical baseline."
         )
-    return tuple(raw_ids)
+    return tuple(
+        item.identifier
+        for item in sorted(
+            (by_id[item] for item in raw_ids), key=lambda item: item.order
+        )
+    )

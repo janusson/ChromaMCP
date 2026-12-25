@@ -561,17 +561,11 @@ def _estimate_baseline(
             "baseline is not estimated across a condition change."
         )
         return record, None, record["unit"]
-    sequence_methods = {
-        observation_records[item.identifier].get("sequence_method")
-        for item in reference_observations
-    }
-    if len(sequence_methods) > 1:
-        record["reason"] = (
-            "reference period mixes sequence method identities "
-            f"{sorted(str(item) for item in sequence_methods)}; baseline is not estimated."
-        )
-        return record, None, record["unit"]
-    reference_sequence_method = next(iter(sequence_methods))
+    known_methods: set[str] = set()
+    for item in reference_observations:
+        method = observation_records[item.identifier].get("sequence_method")
+        if method is not None:
+            known_methods.add(str(method))
     missing = [point for point in reference_points if point["status"] != "measured"]
     if missing:
         record["reason"] = (
@@ -585,10 +579,23 @@ def _estimate_baseline(
             record,
             {
                 "condition": condition_tuple,
-                "sequence_method": reference_sequence_method,
+                "sequence_method": (
+                    next(iter(known_methods)) if len(known_methods) == 1 else None
+                ),
             },
             record["unit"],
         )
+    sequence_methods = {
+        observation_records[item.identifier].get("sequence_method")
+        for item in reference_observations
+    }
+    if len(sequence_methods) > 1:
+        record["reason"] = (
+            "reference period mixes sequence method identities "
+            f"{sorted(str(item) for item in sequence_methods)}; baseline is not estimated."
+        )
+        return record, None, record["unit"]
+    reference_sequence_method = next(iter(sequence_methods))
     if len(reference_points) < 2:
         record["reason"] = (
             "reference period needs at least two measured observations for "
@@ -733,7 +740,7 @@ def _condition_change(
     baseline_context: dict[str, Any] | None,
 ) -> tuple[dict[str, Any] | None, list[str]]:
     if baseline_context is None:
-        return None, ["baseline_unavailable"]
+        return None, []
     condition_tuple = baseline_context["condition"]
     reference = {
         "instrument": condition_tuple[0],
@@ -747,9 +754,15 @@ def _condition_change(
     }
     changed = [
         key
-        for key in ("instrument", "column", "method", "sequence_method")
+        for key in ("instrument", "column", "method")
         if observed.get(key) != reference.get(key)
     ]
+    if (
+        reference.get("sequence_method") is not None
+        and observed.get("sequence_method") is not None
+        and observed.get("sequence_method") != reference.get("sequence_method")
+    ):
+        changed.append("sequence_method")
     if not changed:
         return None, []
     return (
