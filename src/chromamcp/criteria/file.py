@@ -183,7 +183,7 @@ def _applies_to(value: object) -> AppliesTo:
         raise CriteriaError("'applies_to' must be a mapping.")
     _reject_unknown(value, frozenset({"technique", "detection"}), "'applies_to'")
     technique = value.get("technique")
-    if technique not in TECHNIQUES:
+    if not isinstance(technique, str) or technique not in TECHNIQUES:
         raise CriteriaError(
             f"'technique' must be one of {sorted(TECHNIQUES)}, got {technique!r}."
         )
@@ -209,7 +209,7 @@ def _criterion(value: object, index: int) -> Criterion:
             f"{sorted(PANEL_METRICS)}; got {metric!r}."
         )
     operator = value.get("operator")
-    if operator not in OPERATORS:
+    if not isinstance(operator, str) or operator not in OPERATORS:
         raise CriteriaError(
             f"{where}: 'operator' must be one of {sorted(OPERATORS)}; got {operator!r}."
         )
