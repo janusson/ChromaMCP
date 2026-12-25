@@ -758,3 +758,24 @@ def test_source_change_during_reconstruction_is_refused(
     monkeypatch.setattr(msmcp_adapter, "_sha256_file", lambda _path: "0" * 64)
     with pytest.raises(SourceChangedError):
         read_spectrum_chromatograms(path, policy=FilesystemPolicy(tmp_path))
+
+
+@pytest.mark.parametrize(
+    "version",
+    ["1.0.2rc1", "1.0.3rc1", "1.0.3.dev0", "1.0.3+a1"],
+)
+def test_adapter_refuses_unreleased_msmcp_versions(
+    monkeypatch: pytest.MonkeyPatch, version: str
+) -> None:
+    from chromamcp.io import msmcp_adapter
+
+    original = metadata.version
+
+    def fake_version(name: str) -> str:
+        return version if name == "msmcp" else original(name)
+
+    monkeypatch.setattr(metadata, "version", fake_version)
+    with pytest.raises(
+        DependencyUnavailableError, match=r"requires released msmcp>=1\.0\.3,<2"
+    ):
+        msmcp_adapter._load_backend()
