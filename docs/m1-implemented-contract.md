@@ -56,7 +56,10 @@ its neighbours; otherwise the discrete sample maximum is reported with `interpol
 discrete apex is never presented as an interpolated one.
 
 A width at a fraction of height is the first crossing of that level, linearly interpolated between
-the bracketing samples, measured above an explicit baseline that is never defaulted to zero. A
+the last point at or above the level and the next measured sample below it, walking outward from
+the apex vertex (the interpolated apex when the apex is interpolated, otherwise the apex sample)
+through every measured sample in time order, measured above an explicit baseline that is never
+defaulted to zero. A
 requested level above the discrete apex sample is refused rather than bracketed against a
 neighbouring feature. A trace containing a non-finite sample is refused rather than measured around
 the gap. `TANGENT_SKIM` is refused, not approximated.
