@@ -12,13 +12,13 @@ caller's trace remains `not-evaluated`.
 
 | Item | Value |
 |---|---|
-| Baseline commit | `d135af7e0f1e13541d8e7c89669fbc3aea3e42a0` (`origin/main` at qualification start) |
-| Branch | `qualify/scientific-closeout`, based on the baseline above |
-| Candidate commit | `git rev-parse HEAD` for the commit containing this note; qualification is bound to that full SHA |
+| Baseline commit | `f5e0f5ecac1bab8cea1e6e772d28a364752dc779` (`origin/main`, short `f5e0f5e`) |
+| Branch | `review/comprehensive-scientific-2026-12-24` (draft PR #9, based on the baseline above) |
+| Candidate commit | `git rev-parse HEAD` for the commit containing this note; measurement code was last changed at `ad2191fd2098e902abb0eaff2870a223ca55cab4` (`ad2191f`) and later commits are documentation-only. External experimental qualification is recorded at `ad2191f` in `notes/experimental-qualification.md` and `notes/experimental-longitudinal-qualification.md`. |
 | Synthetic suite | `tests/independent/` — `reference.py`, `test_synthetic_reference.py`, `test_robustness.py`, `test_mcp_interface.py` |
-| Baseline gate | Baseline evidence is recorded in prior qualification history; the current baseline SHA is `d135af7` |
-| Candidate gate | `make check`: `uv sync --extra dev` resolved 56 packages / checked 53; Ruff format 82 files already formatted; Ruff passed; mypy 58 source files passed; basedpyright 0 errors/warnings/notes; pytest `377 passed in 18.58s` |
-| Package build/install | `uv build --out-dir ...` built sdist and wheel; wheel installed in a fresh Python 3.13 environment and imported as version `0.0.1` from its site-packages |
+| Baseline gate | Prior qualification history; baseline SHA `f5e0f5e` |
+| Candidate gate | `make check` at `dda2f9a`: Ruff format 82 files already formatted; Ruff passed; mypy 58 source files passed; basedpyright 0 errors/warnings/notes; pytest `400 passed in 19.95s`; independent suite `58 passed in 3.49s` |
+| Package build/install | `uv build --out-dir ...` built sdist and wheel from `dda2f9a`; wheel installed in a fresh isolated Python 3.13.18 environment and imported as version `0.0.1` from `site-packages`; wheel carries `chromamcp` including `py.typed`, `LICENSE`, and no tests |
 | Dependency audit | `uv audit`: no known vulnerabilities or adverse project statuses in 55 packages; GitHub Dependabot reports the merged `opentelemetry-api` medium alert as fixed |
 
 Reproduce the independent suite alone:
@@ -107,13 +107,64 @@ particular laboratory method.
 | Controlled noise and amplitude scaling | Seeded Gaussian noise (`σ_noise = 0.2 %` of height) and `1e-9`/`1e6` scaling | Bounded perturbation; proportional scaling at fixed grid | Noise width rel `2.96e-3`, area rel `1.28e-3`; scaled traces agree to `1e-12` for time/width and within height/area bounds | Noise `0.02 + width_tol` width, `0.01` area; scaling bounds | PASS |
 | Robustness / refusals | Synthetic invalid and degenerate inputs at geometry, metrics and MCP layers | Undefined cases fail explicitly with domain error text | Empty/flat trace, plateau ≥ 3, separated maxima, non-finite baseline/intensity, non-increasing/duplicate/non-finite time, bad indices/shapes, truncated flanks, invalid fraction, non-vector blank, missing unit, missing file and released handle all returned explicit refusals | Explicit `PeakGeometryError` / `MetricInputError` / MCP `isError` | PASS |
 | MCP stdio interface | Real subprocess JSON-RPC against temporary mzML traces | Seven tools and input schemas; handles; units; formula/tolerance metadata; deterministic evidence | All seven tools and required properties listed; single-Gaussian and two-peak workflows matched independent values; units propagated; `provenance` byte-identical across two server processes after removing `event` | Same derived metric tolerances; exact JSON equality of evidence | PASS |
-| Bounded sequence and longitudinal trend tools | Tool-registration and schema check only in this suite | Tools exist with expected required inputs | Listed with schemas | n/a | PASS (interface only) |
-| `assess_sequence` / `trend_qc` scientific evaluation | Not independently computed in this suite | — | Not checked here; pre-existing M2/M3 tests remain separate | — | NOT-EVALUATED (this suite) |
+| Bounded sequence and longitudinal trend tools | Tool-registration and schema check in this suite; a separate ad hoc clean-install stdio workflow compared selected outputs with independently evaluated expressions (S/N, capacity factor, replicate `%RSD`; I/MR baseline/limits; 8-point run rule; retrospective OLS slope/acceptance) on synthetic fixtures | Tools exist with expected required inputs; selected sequence/trend outputs match independent expressions | Listed with schemas; selected values matched at relative `≤ 1e-12` (drift slopes `≤ 1e-10`) on the checked synthetic cases | n/a for schema; scalar-expression agreement for ad hoc values | PASS (interface and ad hoc checks) |
+| `assess_sequence` / `trend_qc` full reference suite | Not implemented in `tests/independent/` | — | Only selected ad hoc clean-install checks are recorded above; pre-existing M2/M3 module tests remain separate | — | NOT-EVALUATED (this suite) |
+
+## Clean-install release workflow checks (2026-12-27)
+
+These checks ran outside the repository gate against the wheel built from
+`dda2f9a` and installed in fresh isolated environments; the check scripts are
+ad hoc release tooling and are not committed.
+
+- Real stdio JSON-RPC exposed all seven tools with descriptions, input schemas
+  and `initialize`/`tools/list` responses. `load_chromatogram` returned the
+  expected SHA-256, byte count, axes, units and stored origin;
+  `summarise_chromatogram` and seconds-to-minutes conversion preserved the
+  stated conventions. `integrate_peaks` matched a synthetic Gaussian analytic
+  area to absolute error `0.00e+00` and height to `1.42e-14`, with expected
+  units, formula ids and window metadata. `compute_suitability` matched
+  independently computed `plate_number`, `symmetry_factor`, `capacity_factor`,
+  `resolution`, `selectivity` and `rsd_replicates` at relative `≤ 1e-12`, and
+  reported unavailable metrics and an empty panel as explicit
+  `not-evaluated`. `assess_sequence` preserved exact sequence/criteria SHA
+  provenance, matched independent S/N, capacity factor and replicate `%RSD`
+  values, and returned 16 criteria evaluations (`9` pass, `4` flag,
+  `3` not-evaluated), including a not-evaluated `n=3` RSD criterion with only
+  two replicates. `trend_qc` matched independently computed baseline mean,
+  moving ranges, sigma, upper/lower control limits and I/MR statuses at
+  relative `≤ 1e-12`, the 8-point run rule at observation 13, retrospective
+  OLS slopes at relative `≤ 1e-10` and acceptance outcomes.
+- Refusals returned explicit errors for root escape, a vendor `.raw` input
+  with msconvert guidance, malformed mzML, invalid windows/channel, wrong-kind
+  handle, unknown reference and missing optional MSMCP installation guidance.
+  Handle release lifecycle passed; two separate server processes returned
+  byte-identical evidence after removing the sibling `event` field.
+- Protocol spot checks observed that an unknown RPC method returns JSON-RPC
+  `-32601`, an unknown tool, missing required argument and malformed JSON do
+  not terminate the server, a symlink escape names `CHROMAMCP_ALLOWED_ROOT`,
+  an unset variable defaults the allowed root to the server working directory,
+  and the process exits without traceback.
+- The documented client JSON blocks (six fenced blocks across the five client
+  docs, including the VS Code portable form) were parsed, launched with their documented
+  `command`/`args`/`env` using the installed interpreter, and completed
+  `initialize`, `tools/list` and a synthetic `load_chromatogram`. No GUI client
+  and no `claude mcp add` CLI command was run, and Cursor's wrapper schema
+  remains unchecked against Cursor's documentation.
+- `examples/consume_trend_qc.py` consumed the synthetic trend result and
+  produced 26 findings (`2 × 13` observations) with `schema_version: "1.0"`.
+- In a separate isolated environment with the wheel and released
+  `msmcp==1.1.0`, stored-mode reads kept `stored_by_acquisition_system` and
+  explicit reconstruction labeled TIC/BPC/XIC as `reconstructed_from_spectra`
+  with backend `msmcp.mzml+msmcp.chromatograms` `1.1.0` and propagated source
+  provenance. Synthetic heights (`120/60/80`) and areas (`30/15/20`) for
+  TIC/BPC/XIC matched direct expectations and independent
+  trapezoid-minus-baseline integrals. Refusals, deterministic repeat and handle
+  release lifecycle passed.
 
 ## Demonstrated defects and candidate remediation
 
-Each defect was reproduced against the baseline tree before the minimal fix and
-now has a regression test in `tests/independent/test_robustness.py`.
+Each row records a defect reproduced on the named baseline before its minimal
+fix; the regression test is named in the final column.
 
 | Defect at baseline `c682e71` | Candidate behaviour | Regression test |
 |---|---|---|
@@ -126,6 +177,17 @@ now has a regression test in `tests/independent/test_robustness.py`.
 | A caller-supplied apex with an out-of-range index could leak `IndexError` or wrap a negative index; non-finite apex fields were not refused | `width_at_height` checks supplied apex index and finite fields before use | `test_width_at_height_validates_a_supplied_apex` |
 | Non-finite time endpoints could appear as non-standard `NaN`/`Infinity` tokens in MCP axis metadata and summary ranges | Non-finite endpoint ranges and summary spans are emitted as JSON `null`; peak integration remains an explicit refusal | `test_nonfinite_time_endpoints_emit_valid_json_and_null_ranges` |
 
+The PR #9 candidate also remediated these defects observed at baseline `f5e0f5e`:
+
+| Defect at baseline `f5e0f5e` | Candidate behaviour | Regression test |
+|---|---|---|
+| Width traversal from an interpolated apex began at the indexed sample and could skip an intervening measured sample when the parabolic vertex lay beyond it, biasing half-height and 5 % widths | Traversal starts at the apex time and visits every measured sample in time order | `tests/independent/test_robustness.py::test_interpolated_apex_crossings_use_bracketing_samples` |
+| Conflicting TIC/XIC/BPC type terms, missing precision on empty arrays, malformed/non-finite/duplicate selected-ion m/z terms and duplicate requested XIC ids could be accepted or resolved silently | Each case is refused with an explicit reader error; empty channel with explicit precision is still read | `tests/test_io_mzml.py`: `test_conflicting_chromatogram_type_terms_are_refused`, `test_empty_array_without_precision_is_refused`, `test_empty_channel_with_explicit_precision_is_read`, `test_malformed_selected_ion_mz_is_refused`, `test_multiple_selected_ion_mz_terms_are_refused`, `test_read_xic_by_id_refuses_duplicate_ids` |
+| The MSMCP adapter version parser concatenated digits from suffixes such as `rc1`, `dev0` or local identifiers, allowing out-of-contract versions through the released-version gate | Only numeric release/post-release forms are accepted inside `>=1.0.3,<2` | `tests/test_interop_msmcp.py::test_adapter_refuses_unreleased_msmcp_versions` |
+| Trend reference-period ids and orders could be non-chronological/non-parallel; missing reference observations could be masked by mixed cause; failed or unavailable sequences could claim a sequence-method condition change | Reference ids normalized chronologically with parallel order/array evidence; missing reference evidence reported first; condition change is not claimed without an evaluated sequence change | `tests/test_trend.py`: `test_reference_period_ids_and_orders_are_chronological_and_parallel`, `test_failed_sequence_in_reference_period_is_reported_as_missing`, `test_failed_monitored_sequence_does_not_claim_a_sequence_method_change` |
+| Unhashable YAML list or mapping values for criteria technique/operator raised an uncaught `TypeError` | Values are guarded as strings and refused as `CriteriaError` with the documented message | `tests/test_criteria.py::test_unhashable_technique_and_operator_are_refused` |
+| Large finite retention times could overflow replicate variance arithmetic and propagate an uncaught error or non-finite value into sequence evidence | Finite inputs and intermediate/output finiteness are guarded; the statistic is reported `not-evaluated` with a reason | `tests/test_sequence.py::test_replicate_statistic_overflow_is_not_evaluated_not_raised` |
+
 ## Not established by this suite
 
 - No real laboratory method, vendor trace, published dataset or detector noise
@@ -136,8 +198,12 @@ now has a regression test in `tests/independent/test_robustness.py`.
   MCP `compute_suitability` panel continues to list them as `not-evaluated`
   because a peak table does not carry a blank region or valley intensity.
 - The optional MSMCP spectrum-derived adapter, sequence evaluation and trend QC
-  scientific results are outside this independent suite; only their tool
-  registration is checked here.
+  full scientific reference coverage is outside `tests/independent/`; that
+  suite checks their tool registration, while the ad hoc clean-install checks
+  above cover selected synthetic cases only.
+- The clean-install workflow checks are ad hoc release evidence outside the
+  committed gate; no GUI client was exercised and Cursor's wrapper schema was
+  not checked against Cursor's documentation.
 - Tolerances depend on the stated grids, peak models and noise scale. Extending
   the bounds to other sampling rates, asymmetric peak models, detector drift or
   overlapping peaks requires new independent evidence.

@@ -1,6 +1,6 @@
 # ChromaMCP
 
-> **Status: bounded M1–M3 implementation candidate on `main`; no package release or tag has been published.** The repository contains a working local stdio MCP server for mzML chromatogram ingestion, cited chromatographic metrics, bounded sequence evaluation and bounded longitudinal QC. It is not a released product, and it makes no claim of fitness for a regulated decision or established analytical-method performance.
+> **Status: bounded M1–M3 implementation candidate on draft PR #9 (`review/comprehensive-scientific-2026-12-24`); not merged to `main`; no package release or tag has been published.** The repository contains a working local stdio MCP server for mzML chromatogram ingestion, cited chromatographic metrics, bounded sequence evaluation and bounded longitudinal QC. It is not a released product, and it makes no claim of fitness for a regulated decision or established analytical-method performance.
 
 An MCP server intended to give AI clients chromatographic domain tools — so that a question about a method, a system, or a procedure resolves against a named source and explicit evidence rather than a plausible-sounding paragraph.
 
@@ -40,7 +40,7 @@ uv sync --extra dev --locked
 make check
 ```
 
-`make check` runs the same gate as CI: `ruff format --check`, `ruff check`, `mypy`, `basedpyright` and `pytest`. An isolated installed-wheel smoke check is described in `docs/m1-implemented-contract.md`.
+`make check` runs the same gate as CI: `ruff format --check`, `ruff check`, `mypy`, `basedpyright` and `pytest`. Isolated installed-wheel checks and their observed scope are described in `docs/independent-validation.md` and `docs/m1-implemented-contract.md`.
 
 Engineering and maintenance rules live in `AGENTS.md`. Scientific claim limits are governed by `SOURCES.md` and `TOLERANCES.md`.
 

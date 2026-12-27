@@ -30,4 +30,7 @@ including a symlink that resolves outside it — is refused with the variable na
 unset it defaults to the server's working directory, which a GUI client does not set predictably, so
 set it explicitly.
 
-**Exercised:** not in this unit, and the schema itself is unverified (see above).
+**Exercised:** 2026-12-27, the JSON block above was parsed and its documented
+`command`/`args`/`env` were launched against the installed `chromamcp` wheel over stdio,
+completing `initialize`, `tools/list` and a synthetic `load_chromatogram`. It was not loaded
+by Cursor, and the wrapper schema itself remains not checked in this unit (see above).

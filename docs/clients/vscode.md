@@ -52,5 +52,8 @@ The portable format (workspace `.mcp.json`):
 including a symlink that resolves outside it — is refused with the variable named in the error. Left
 unset it defaults to the server's working directory.
 
-**Exercised:** not in this unit. The blocks above were written from the published schema and have not
-been run against VS Code.
+**Exercised:** 2026-12-27, both JSON blocks above were parsed and their documented
+`command`/`args`/`env` were launched against the installed `chromamcp` wheel over stdio,
+completing `initialize`, `tools/list` and a synthetic `load_chromatogram`. They were not
+loaded inside VS Code. The schema was checked 2026-10-11 against the published documentation
+noted above.

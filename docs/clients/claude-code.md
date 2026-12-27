@@ -39,5 +39,8 @@ unset it defaults to the server's working directory.
 Claude Code also sets `CLAUDE_PROJECT_DIR` in a server's environment and answers the MCP `roots/list`
 request; this server does not use either, and reads `CHROMAMCP_ALLOWED_ROOT` instead.
 
-**Exercised:** not in this unit. The block above was written from the published schema, and the
-`claude mcp add` line has not been run.
+**Exercised:** 2026-12-27, the JSON block above was parsed and its documented
+`command`/`args`/`env` were launched against the installed `chromamcp` wheel over stdio,
+completing `initialize`, `tools/list` and a synthetic `load_chromatogram`. It was not loaded
+inside Claude Code, and the `claude mcp add` line has not been run. The schema was checked
+2026-10-11 against the published documentation noted above.
