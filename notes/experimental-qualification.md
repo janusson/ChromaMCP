@@ -7,7 +7,8 @@ repository. The authorization record is `~/Agent/Projects/ChromaMCP/DATASETS.md`
 
 ## Reproduce
 
-Latest rerun on consolidated candidate `6fe13efb43cd2c8b9666cf1b3af7afdd983cb828`:
+Latest rerun on review candidate `ad2191fd2098e902abb0e2870a223ca55cab4`
+(generated_at_utc `2026-12-27T03:06:16Z`):
 
 ```sh
 uv run python ~/Agent/Projects/ChromaMCP/experimental/qualify.py
@@ -24,9 +25,14 @@ and writes:
 
 The rerun verified 109 downloaded files (84,228,681 bytes), reproduced the same
 findings (`F-EXP-01` pass/reference agreement, explicit completeness/unavailable
-metric findings), and preserved the previous candidate run in
-`experimental/results/archive-501448a/`. The earlier run on `501448a` had result
-hashes `892369de…` (JSON) and `4bb9e399…` (Markdown).
+metric findings), and preserved the previous candidate runs in
+`experimental/results/archive-501448a/` and
+`experimental/results/archive-6fe13ef/`. The earlier run on `6fe13ef` had result
+hashes `74dbfaa6…` (JSON) and `70bc9f73…` (Markdown); the run on `501448a` had
+`892369de…` and `4bb9e399…`. Relative to the `6fe13ef` archived run, the
+`ad2191f` rerun differs only in floating-point last-bit area values (the
+candidate includes the later peak-area endpoint-arithmetic correction) and
+recorded commit/environment metadata; the same agreement findings hold.
 
 Checksums for the latest run recorded in this note:
 
@@ -36,8 +42,8 @@ Checksums for the latest run recorded in this note:
 | `experimental/fetch_datasets.py` | `9eec1bddbb0210e1f9983eb721818330e0961b42175d878f8f7d3e8752690910` |
 | `experimental/qualify.py` | `941c6d8a4cea890b30abe1b8bd133f5959992b9c050fb273acecbf0016bbcf14` |
 | `experimental/metadata/manifest.json` | `87609986165121325ee44069537d58fad6a68a99fbf2cd97ad6f2e467fa0ff1d` |
-| `experimental/results/experimental-qualification.json` | `74dbfaa689f322f84fc7a4d0c91698f3368db85066171a931c26e2fd7be1f957` |
-| `experimental/results/experimental-qualification.md` | `70bc9f73b06eade08360728d3b9a18ae065123999d8700e6877b0dcc18ef23b3` |
+| `experimental/results/experimental-qualification.json` | `211ed2452775a4c6ff9293b2cc406dd1183dd3b7b8f67593bfafc0abaeadf424` |
+| `experimental/results/experimental-qualification.md` | `f40566fb5ffbffff9902029a4e46edbcbe990a708a5c1b8f40ea1910ba5fe8c7` |
 
 ## Authorized inputs and integrity
 
@@ -68,11 +74,11 @@ same-convention route agreed to floating-point scale in every measured window:
 
 - 24364453: 271 peaks; max relative differences `apex_time 2.4e-15`,
   `height 4.2e-15`, `half_width 5.3e-14`, `five_width 3.3e-14`,
-  `plate_number 1.1e-13`, `symmetry_factor 5.0e-14`, `peak_area 3.4e-15`;
+  `plate_number 1.1e-13`, `symmetry_factor 5.0e-14`, `peak_area 9.7e-16`;
   224 consecutive-pair resolutions max relative difference `2.4e-14`.
 - 10941441: 8 representative main peaks; max relative differences
   `apex_time 0`, `height 7.9e-16`, `half_width 3.4e-14`,
-  `plate_number 6.8e-14`, `symmetry_factor 1.9e-14`, `peak_area 2.2e-16`.
+  `plate_number 6.8e-14`, `symmetry_factor 1.9e-14`, `peak_area 0`.
 - Derived lossless mzML wrappers for one trace from each HPLC dataset were read
   by `read_chromatograms` with exact time/intensity arrays and identical metrics.
 - No reproducible ChromaMCP numerical defect was observed on the tested
@@ -135,5 +141,6 @@ Sensitivity:
 
 This is software-correctness, estimator-agreement and sensitivity evidence on
 selected experimental traces. It is not measurement uncertainty, laboratory
-method performance, or analytical-method validation. Synthetic qualification
-gates remain unchanged; `make check` on macOS passed 270 tests.
+method performance, or method-acceptance evidence. Synthetic qualification
+gates remain unchanged; on review candidate `ad2191f`, `make check` passed 400
+tests on macOS.
