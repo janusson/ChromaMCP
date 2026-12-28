@@ -24,6 +24,7 @@ import hashlib
 import importlib.metadata
 import io
 import math
+import re
 import xml.etree.ElementTree as ET
 import zlib
 from collections.abc import Iterator, Sequence
@@ -126,17 +127,24 @@ def _local(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
 
-def _parse_version(raw: str) -> tuple[int, int, int]:
-    parts: list[int] = []
-    for item in raw.split("."):
-        digits = "".join(ch for ch in item if ch.isdigit())
-        if not digits:
-            continue
-        parts.append(int(digits))
-        if len(parts) == 3:
-            break
+_RELEASED_VERSION = re.compile(r"^(\d+(?:\.\d+)*)(?:\.post\d+)?$")
+
+
+def _parse_version(raw: str) -> tuple[int, int, int] | None:
+    """Parse an installed release version, refusing pre-release/dev/local forms.
+
+    The adapter's contract is released ``msmcp>=1.0.3,<2``.  Pre-releases,
+    development releases and local versions must not be mistaken for a later
+    release by concatenating digits from a suffix (e.g. ``1.0.2rc1``).
+    """
+    match = _RELEASED_VERSION.match(raw.strip())
+    if match is None:
+        return None
+    parts = [int(item) for item in match.group(1).split(".")]
     while len(parts) < 3:
         parts.append(0)
+    if len(parts) > 3:
+        parts = parts[:3]
     return parts[0], parts[1], parts[2]
 
 
@@ -162,7 +170,7 @@ def _load_backend() -> tuple[Any, Any, Any, Any, Any, dict[str, Any]]:
             "reinstall the released package from PyPI."
         ) from exc
     parsed = _parse_version(version)
-    if parsed < _MIN_MSMCP_VERSION or parsed[0] > _MAX_MSMCP_MAJOR:
+    if parsed is None or parsed < _MIN_MSMCP_VERSION or parsed[0] > _MAX_MSMCP_MAJOR:
         raise DependencyUnavailableError(
             f"ChromaMCP's bounded MSMCP adapter requires released msmcp>=1.0.3,<2; "
             f"found {version!r}."

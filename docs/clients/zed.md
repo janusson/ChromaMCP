@@ -30,5 +30,8 @@ including a symlink that resolves outside it — is refused with the variable na
 unset it defaults to the server's working directory, which a GUI client does not set predictably, so
 set it explicitly.
 
-**Exercised:** not in this unit. The block above was written from the published schema and has not
-been run against Zed.
+**Exercised:** 2026-12-27, the JSON block above was parsed and its documented
+`command`/`args`/`env` were launched against the installed `chromamcp` wheel over stdio,
+completing `initialize`, `tools/list` and a synthetic `load_chromatogram`. It was not
+loaded inside Zed. The schema was checked 2026-10-11 against the published documentation
+noted above.

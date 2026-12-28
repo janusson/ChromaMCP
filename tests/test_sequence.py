@@ -836,6 +836,66 @@ def test_replicate_outliers_missing_counts_and_units_are_not_hidden(
     assert by_subject["UNIT:main:retention_time"]["verdict"] == "pass"
 
 
+def test_replicate_statistic_overflow_is_not_evaluated_not_raised(
+    tmp_path: Path,
+) -> None:
+    large_time = [0.0, 9.4e307, 1.797e308]
+    for name in ("a.mzML", "b.mzML"):
+        text = _document(
+            [
+                _chromatogram(
+                    "tic",
+                    kind_accession=_ACC_TIC,
+                    kind_name="total ion current chromatogram",
+                    time=large_time,
+                    intensity=[0.0, 1.0, 0.0],
+                )
+            ]
+        )
+        _write(tmp_path, text, name=name)
+    criteria_path = _write_criteria(
+        tmp_path,
+        "SEQ-CRIT",
+        [{"metric": "rsd_replicates", "operator": "<=", "value": 5.0, "n": 2}],
+    )
+    sequence_path = _write_sequence(
+        tmp_path,
+        [
+            _injection(
+                "i1",
+                1,
+                "a.mzML",
+                peaks={"main": {"left_index": 0, "right_index": 2}},
+            ),
+            _injection(
+                "i2",
+                2,
+                "b.mzML",
+                peaks={"main": {"left_index": 0, "right_index": 2}},
+            ),
+        ],
+        replicate_statistics=[
+            {
+                "replicate_group": "G1",
+                "peak": "main",
+                "measurements": ["retention_time"],
+            }
+        ],
+    )
+    result = evaluate_sequence(
+        sequence_path, criteria_path, policy=FilesystemPolicy(tmp_path)
+    )
+    stat = result["replicate_statistics"][0]
+    assert stat["status"] == "not-evaluated"
+    assert "arithmetic" in str(stat["reason"])
+    assert stat["mean"] is None
+    assert stat["sample_sd"] is None
+    assert stat["rsd_percent"] is None
+    rows = _find_rows(result, metric_id="rsd_replicates")
+    assert rows and rows[0]["verdict"] == "not-evaluated"
+    assert rows[0]["reason"] == stat["reason"]
+
+
 def test_missing_injection_source_and_role_filtering(tmp_path: Path) -> None:
     _write_source(tmp_path, "good.mzML", main_height=1.0)
     criteria_path = _write_criteria(

@@ -325,19 +325,24 @@ def read_tic(path: str | Path) -> Chromatogram:
 def read_xic(path: str | Path, *, chromatogram_id: str | None = None) -> Chromatogram:
     """Return an XIC channel (``MS:1000627``) from the file at *path*.
 
-    If *chromatogram_id* is given, the XIC with that id is returned; otherwise
-    the file must contain exactly one XIC.  Raises
+    If *chromatogram_id* is given, the unique XIC with that id is returned;
+    otherwise the file must contain exactly one XIC.  Raises
     :class:`~chromamcp.errors.ChannelResolutionError` when the channel cannot be
-    resolved unambiguously.
+    resolved unambiguously, including when a requested id is duplicated.
     """
     xics = [c for c in read_chromatograms(path) if c.kind is ChromatogramKind.XIC]
     if chromatogram_id is not None:
-        for chromatogram in xics:
-            if chromatogram.id == chromatogram_id:
-                return chromatogram
-        raise ChannelResolutionError(
-            f"No XIC channel with id '{chromatogram_id}' in '{path}'."
-        )
+        matches = [c for c in xics if c.id == chromatogram_id]
+        if not matches:
+            raise ChannelResolutionError(
+                f"No XIC channel with id '{chromatogram_id}' in '{path}'."
+            )
+        if len(matches) > 1:
+            raise ChannelResolutionError(
+                f"'{path}' has {len(matches)} XIC channels with id "
+                f"'{chromatogram_id}'; the channel is ambiguous."
+            )
+        return matches[0]
     if not xics:
         raise ChannelResolutionError(
             f"'{path}' has no XIC channel (MS:1000627). "
@@ -464,31 +469,58 @@ def _empty_array() -> NDArray[np.float64]:
 # ---------------------------------------------------------------------------
 # Chromatogram parsing
 # ---------------------------------------------------------------------------
-def _classify(elem: ET.Element) -> ChromatogramKind:
+def _classify(elem: ET.Element, chromatogram_id: str) -> ChromatogramKind:
     accessions = _accessions(elem)
-    if _ACC_TIC in accessions:
-        return ChromatogramKind.TIC
-    if _ACC_XIC in accessions:
-        return ChromatogramKind.XIC
-    if _ACC_BPC in accessions:
-        return ChromatogramKind.BPC
-    return ChromatogramKind.OTHER
+    kinds = [
+        (accession, kind)
+        for accession, kind in (
+            (_ACC_TIC, ChromatogramKind.TIC),
+            (_ACC_XIC, ChromatogramKind.XIC),
+            (_ACC_BPC, ChromatogramKind.BPC),
+        )
+        if accession in accessions
+    ]
+    if len(kinds) > 1:
+        labels = ", ".join(f"{accession} ({kind.value})" for accession, kind in kinds)
+        raise MalformedFileError(
+            f"Chromatogram '{chromatogram_id}' has conflicting type terms: {labels}."
+        )
+    return kinds[0][1] if kinds else ChromatogramKind.OTHER
 
 
-def _selected_ion_mz(elem: ET.Element) -> float | None:
-    for child in elem:
-        if (
-            _local(child.tag) == "cvParam"
-            and child.get("accession") == _ACC_SELECTED_ION_MZ
-        ):
-            raw = child.get("value")
-            if raw is None:
-                return None
-            try:
-                return float(raw)
-            except ValueError:
-                return None
-    return None
+def _selected_ion_mz(elem: ET.Element, chromatogram_id: str) -> float | None:
+    matches = [
+        child
+        for child in elem
+        if _local(child.tag) == "cvParam"
+        and child.get("accession") == _ACC_SELECTED_ION_MZ
+    ]
+    if not matches:
+        return None
+    if len(matches) > 1:
+        raise MalformedFileError(
+            f"Chromatogram '{chromatogram_id}' has more than one selected ion m/z "
+            f"term; the target m/z is ambiguous and is not inferred."
+        )
+    raw = matches[0].get("value")
+    if raw is None or not raw.strip():
+        raise MalformedFileError(
+            f"Chromatogram '{chromatogram_id}' has a selected ion m/z term without "
+            f"a numeric value."
+        )
+    try:
+        target_mz = float(raw)
+    except ValueError as exc:
+        raise MalformedFileError(
+            f"Chromatogram '{chromatogram_id}' selected ion m/z value {raw!r} is "
+            f"not numeric."
+        ) from exc
+    if not np.isfinite(target_mz):
+        raise MalformedFileError(
+            f"Chromatogram '{chromatogram_id}' selected ion m/z value {raw!r} is "
+            f"not finite."
+        )
+    return target_mz
 
 
 def _array_type(accessions: set[str]) -> str | None:
@@ -563,12 +595,6 @@ def _decode_binary_data_array(
             "A chromatogram <binaryDataArray> states both zlib compression and "
             "no compression; the payload encoding is ambiguous and is not guessed."
         )
-
-    binary = _child(elem, "binary")
-    raw_text = binary.text if binary is not None else None
-    if raw_text is None or not raw_text.strip():
-        return array_type, _empty_array()
-
     if _ACC_64BIT_FLOAT in accessions:
         itemsize = 8
     elif _ACC_32BIT_FLOAT in accessions:
@@ -579,6 +605,11 @@ def _decode_binary_data_array(
             "(MS:1000521 32-bit or MS:1000523 64-bit); the element size cannot "
             "be inferred, so the file is refused rather than guessed."
         )
+
+    binary = _child(elem, "binary")
+    raw_text = binary.text if binary is not None else None
+    if raw_text is None or not raw_text.strip():
+        return array_type, _empty_array()
     dtype = np.dtype(f"<f{itemsize}")
 
     clean = "".join(raw_text.split())
@@ -671,7 +702,7 @@ def _parse_chromatogram(elem: ET.Element) -> Chromatogram:
     assert time_unit[0] is not None  # required by the conversion lookup above
     return Chromatogram(
         id=chromatogram_id,
-        kind=_classify(elem),
+        kind=_classify(elem, chromatogram_id),
         time=normalized_time,
         intensity=intensity,
         source_time=time,
@@ -682,7 +713,7 @@ def _parse_chromatogram(elem: ET.Element) -> Chromatogram:
         intensity_unit_accession=intensity_unit[0],
         intensity_unit_name=intensity_unit[1],
         intensity_unit_cv_ref=intensity_unit[2],
-        target_mz=_selected_ion_mz(elem),
+        target_mz=_selected_ion_mz(elem, chromatogram_id),
     )
 
 

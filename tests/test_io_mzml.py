@@ -301,6 +301,30 @@ def test_read_xic_by_id(tmp_path: Path) -> None:
     assert chrom.target_mz == pytest.approx(200.0)
 
 
+def test_read_xic_by_id_refuses_duplicate_ids(tmp_path: Path) -> None:
+    doc = _document(
+        [
+            _chromatogram(
+                "xic_dup",
+                kind_accession=_ACC_XIC,
+                kind_name="selected ion current chromatogram",
+                time=[0.0],
+                intensity=[1.0],
+            ),
+            _chromatogram(
+                "xic_dup",
+                kind_accession=_ACC_XIC,
+                kind_name="selected ion current chromatogram",
+                time=[0.0],
+                intensity=[2.0],
+            ),
+        ]
+    )
+    path = _write(tmp_path, doc)
+    with pytest.raises(ChannelResolutionError, match="ambiguous"):
+        read_xic(path, chromatogram_id="xic_dup")
+
+
 # --- value fidelity ---------------------------------------------------------
 def test_nan_intensity_is_preserved_not_zeroed(tmp_path: Path) -> None:
     doc = _tic_document([0.0, 1.0, 2.0], [1.0, float("nan"), 3.0])
@@ -538,6 +562,81 @@ def test_missing_precision_is_refused(tmp_path: Path) -> None:
     with pytest.raises(MalformedFileError) as excinfo:
         read_tic(_write(tmp_path, doc))
     assert "precision" in str(excinfo.value)
+
+
+def test_empty_array_without_precision_is_refused(tmp_path: Path) -> None:
+    doc = _tic_document([], [], precision=None)
+    with pytest.raises(MalformedFileError, match="precision"):
+        read_tic(_write(tmp_path, doc))
+
+
+def test_empty_channel_with_explicit_precision_is_read(tmp_path: Path) -> None:
+    doc = _tic_document([], [])
+    chrom = read_tic(_write(tmp_path, doc))
+    assert chrom.n_points == 0
+    assert chrom.time.size == 0
+    assert chrom.intensity.size == 0
+
+
+def test_conflicting_chromatogram_type_terms_are_refused(tmp_path: Path) -> None:
+    doc = _tic_document([0.0], [1.0]).replace(
+        'name="total ion current chromatogram" value=""/>',
+        'name="total ion current chromatogram" value=""/>'
+        '<cvParam cvRef="MS" accession="MS:1000627" '
+        'name="selected ion current chromatogram" value=""/>',
+    )
+    with pytest.raises(MalformedFileError, match="conflicting type terms"):
+        read_tic(_write(tmp_path, doc))
+
+
+@pytest.mark.parametrize(
+    "bad_value, message",
+    [
+        ("abc", "not numeric"),
+        ("nan", "not finite"),
+        ("inf", "not finite"),
+        ("", "without a numeric value"),
+    ],
+)
+def test_malformed_selected_ion_mz_is_refused(
+    tmp_path: Path, bad_value: str, message: str
+) -> None:
+    doc = _document(
+        [
+            _chromatogram(
+                "xic_1",
+                kind_accession=_ACC_XIC,
+                kind_name="selected ion current chromatogram",
+                time=[0.0, 1.0],
+                intensity=[1.0, 2.0],
+                target_mz=100.0,
+            )
+        ]
+    ).replace('value="100.0"', f'value="{bad_value}"')
+    with pytest.raises(MalformedFileError, match=message):
+        read_xic(_write(tmp_path, doc))
+
+
+def test_multiple_selected_ion_mz_terms_are_refused(tmp_path: Path) -> None:
+    doc = _document(
+        [
+            _chromatogram(
+                "xic_1",
+                kind_accession=_ACC_XIC,
+                kind_name="selected ion current chromatogram",
+                time=[0.0, 1.0],
+                intensity=[1.0, 2.0],
+                target_mz=100.0,
+            )
+        ]
+    ).replace(
+        "<binaryDataArrayList",
+        f'<cvParam cvRef="MS" accession="{_ACC_SELECTED_ION_MZ}" '
+        'name="selected ion m/z" value="200.0" unitCvRef="MS" '
+        'unitAccession="MS:1000040" unitName="m/z"/><binaryDataArrayList',
+    )
+    with pytest.raises(MalformedFileError, match="more than one selected ion m/z"):
+        read_xic(_write(tmp_path, doc))
 
 
 def test_conflicting_precision_terms_are_refused(tmp_path: Path) -> None:

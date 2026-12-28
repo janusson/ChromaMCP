@@ -13,8 +13,11 @@ panel's half-height measurements are defined against.
 
 **Width at height.**  :func:`width_at_height` measures, on each side of the
 apex, the **first crossing** of a level that lies ``fraction`` of the way from
-the baseline to the peak height, using **linear interpolation** between the two
-samples that bracket that crossing.  It rejects two other readings: the
+the baseline to the peak height, using **linear interpolation** between the
+last point at or above that level and the next measured sample below it.  The
+walk starts at the apex vertex — the interpolated apex when the apex is
+interpolated, otherwise the apex sample — and proceeds outward through every
+measured sample in time order.  It rejects two other readings: the
 **nearest-sample width**, which reports a width quantised to the sampling grid
 and overstates a narrow peak, and the **last crossing** (or an integrated
 boundary), which a noisy tail or a following peak can push outward.  The width
@@ -257,17 +260,18 @@ def width_at_height(
             "the measured level exceeds the apex sample; linear crossings "
             "cannot be bracketed on both sides without another model."
         )
-    sampled_apex_time = float(time[apex.index])
-    sampled_apex_above = float(above[apex.index])
-    crossing_apex_time = apex.time if apex.interpolated else sampled_apex_time
-    crossing_apex_above = apex_above if apex.interpolated else sampled_apex_above
-
-    left_time = _left_crossing(
-        time, above, apex.index, crossing_apex_time, crossing_apex_above, level
-    )
-    right_time = _right_crossing(
-        time, above, apex.index, crossing_apex_time, crossing_apex_above, level
-    )
+    if not float(time[0]) <= apex.time <= float(time[-1]):
+        raise PeakGeometryError(
+            "the apex must lie strictly between the leading and trailing crossings."
+        )
+    # Crossings are linearly interpolated between the apex vertex (interpolated
+    # apex, or apex sample) and the outer bracket, walking outward through every
+    # measured sample in time order.  Every measured sample between the vertex
+    # and the crossing is visited; the traversal does not jump from the vertex
+    # directly to a far sample and skip an intervening one.
+    crossing_above = apex_above if apex.interpolated else float(above[apex.index])
+    left_time = _left_crossing(time, above, apex.time, crossing_above, level)
+    right_time = _right_crossing(time, above, apex.time, crossing_above, level)
     if not left_time < apex.time < right_time:
         raise PeakGeometryError(
             "the apex must lie strictly between the leading and trailing crossings."
@@ -366,24 +370,26 @@ def _parabolic_vertex(
 def _left_crossing(
     time: NDArray[np.float64],
     above: NDArray[np.float64],
-    apex_index: int,
     apex_time: float,
     apex_above: float,
     level: float,
 ) -> float:
-    high_time = apex_time
-    high_above = apex_above
-    for i in range(apex_index, 0, -1):
-        if high_above >= level >= above[i - 1]:
+    current_time = apex_time
+    current_above = apex_above
+    start = int(np.searchsorted(time, apex_time, side="left"))
+    for j in range(start - 1, -1, -1):
+        sample_time = float(time[j])
+        sample_above = float(above[j])
+        if current_above >= level >= sample_above:
             return _interpolated_crossing(
-                high_time,
-                high_above,
-                float(time[i - 1]),
-                float(above[i - 1]),
+                current_time,
+                current_above,
+                sample_time,
+                sample_above,
                 level,
             )
-        high_time = float(time[i - 1])
-        high_above = float(above[i - 1])
+        current_time = sample_time
+        current_above = sample_above
     raise PeakGeometryError(
         "the peak's leading edge does not fall to the measured height within the trace."
     )
@@ -392,24 +398,26 @@ def _left_crossing(
 def _right_crossing(
     time: NDArray[np.float64],
     above: NDArray[np.float64],
-    apex_index: int,
     apex_time: float,
     apex_above: float,
     level: float,
 ) -> float:
-    low_time = apex_time
-    low_above = apex_above
-    for i in range(apex_index, int(time.size) - 1):
-        if low_above >= level >= above[i + 1]:
+    current_time = apex_time
+    current_above = apex_above
+    start = int(np.searchsorted(time, apex_time, side="right"))
+    for j in range(start, int(time.size)):
+        sample_time = float(time[j])
+        sample_above = float(above[j])
+        if current_above >= level >= sample_above:
             return _interpolated_crossing(
-                low_time,
-                low_above,
-                float(time[i + 1]),
-                float(above[i + 1]),
+                current_time,
+                current_above,
+                sample_time,
+                sample_above,
                 level,
             )
-        low_time = float(time[i + 1])
-        low_above = float(above[i + 1])
+        current_time = sample_time
+        current_above = sample_above
     raise PeakGeometryError(
         "the peak's trailing edge does not fall to the measured height within "
         "the trace."

@@ -79,6 +79,42 @@ def test_a_two_sample_tie_remains_an_interpolable_between_sample_apex() -> None:
     assert apex.intensity > 1.0
 
 
+def test_interpolated_apex_crossings_use_bracketing_samples() -> None:
+    baseline = Baseline.constant(0.0)
+
+    # The parabolic vertex (1.5, 1.125) lies to the right of indexed sample 1.
+    # Half of its height is 0.5625; the independent piecewise-linear sample
+    # crossings are t = 0.5625 on [0, 1] and t = 2.4375 on [2, 3].
+    time = np.asarray([0.0, 1.0, 2.0, 3.0], dtype=np.float64)
+    intensity = np.asarray([0.0, 1.0, 1.0, 0.0], dtype=np.float64)
+    apex = find_apex(time, intensity)
+    assert apex.interpolated is True
+    assert apex.index == 1
+    assert apex.time == pytest.approx(1.5)
+    assert apex.intensity == pytest.approx(1.125)
+    width = half_height_width(time, intensity, baseline=baseline, apex=apex)
+    assert width.left_time == pytest.approx(0.5625, rel=1e-12)
+    assert width.right_time == pytest.approx(2.4375, rel=1e-12)
+    assert width.width == pytest.approx(1.875, rel=1e-12)
+
+    # The parabolic vertex (1.6, 1.08) lies to the left of indexed sample 2.
+    # Half of its height is 0.54; the independent sample crossings are
+    # t = 0.6 on [0, 1] and t = 2 + 23/45 on [2, 3].
+    left_time = np.asarray([0.0, 1.0, 2.0, 3.0, 4.0], dtype=np.float64)
+    left_intensity = np.asarray([0.0, 0.9, 1.0, 0.1, 0.0], dtype=np.float64)
+    left_apex = find_apex(left_time, left_intensity)
+    assert left_apex.interpolated is True
+    assert left_apex.index == 2
+    assert left_apex.time == pytest.approx(1.6, rel=1e-12)
+    assert left_apex.intensity == pytest.approx(1.08, rel=1e-12)
+    left_width = half_height_width(
+        left_time, left_intensity, baseline=baseline, apex=left_apex
+    )
+    assert left_width.left_time == pytest.approx(0.6, rel=1e-12)
+    assert left_width.right_time == pytest.approx(2.0 + 23.0 / 45.0, rel=1e-12)
+    assert left_width.width == pytest.approx(86.0 / 45.0, rel=1e-12)
+
+
 def test_separated_equal_maxima_and_tangent_skim_are_refused() -> None:
     time = np.arange(5, dtype=np.float64)
     intensity = np.asarray([0.0, 1.0, 0.0, 1.0, 0.0], dtype=np.float64)

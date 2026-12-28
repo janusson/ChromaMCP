@@ -3,8 +3,11 @@
 Scope decision recorded 2026-12-17: ChromaMCP may use released
 `msmcp>=1.0.3,<2` through the optional `interop` extra. No unreleased upstream
 branch is a dependency. A release probe used PyPI `msmcp==1.0.3`; the local
-regression gate installs the released latest compatible package (`1.0.4` at
-the time of writing, whose runtime modules are unchanged from 1.0.3).
+regression gate installs the released latest compatible package pinned by
+`uv.lock` (`1.0.4` at the time of writing, whose runtime modules are unchanged
+from 1.0.3). An isolated wheel check on 2026-12-27 resolved released
+`msmcp==1.1.0` from the declared `>=1.0.3,<2` range and completed the adapter
+workflow described below.
 
 ## Capability comparison
 
@@ -56,6 +59,12 @@ no counts or detector units are inferred.
   size limit and `max_spectra` overflow are refused with typed ChromaMCP
   errors. MSMCP's optional Numpress decoder missing is an explicit
   `DependencyUnavailableError` with installation guidance.
+- An installed `msmcp` version outside the released `>=1.0.3,<2` range is
+  refused with `DependencyUnavailableError`. This includes pre-release,
+  development and local versions such as `1.0.2rc1`, `1.0.3rc1`, `1.0.3.dev0`
+  and `1.0.3+a1`, whose suffix digits must not be read as part of the release
+  number. Post-releases such as `1.0.3.post1` are accepted as released
+  versions.
 - The adapter does not pass through native `chromatogramList`; stored channels
   continue through ChromaMCP's native reader.
 
@@ -89,3 +98,18 @@ input and parameters.
 - Source digests matched independent SHA-256 calculations; MSMCP `max_spectra`
   overflow and file-size policy refusals mapped to ChromaMCP typed errors;
   symlink escape remained refused by ChromaMCP's root policy.
+
+## Isolated wheel check (2026-12-27)
+
+An isolated Python 3.13 environment installed the built `chromamcp==0.0.1`
+wheel with released `msmcp==1.1.0`. Stored-mode reads kept
+`origin="stored_by_acquisition_system"`; explicit reconstruction returned
+TIC/BPC/XIC with backend `msmcp.mzml+msmcp.chromatograms` version `1.1.0` and
+propagated source provenance. Synthetic spectrum heights and peak areas matched
+direct expectations (TIC `120` height / `30` area, BPC `60` / `15`, XIC `80` /
+`20`) and independent trapezoid-minus-baseline integrals. The adapter refused
+reconstruction parameters without the explicit flag, `referenceableParamGroupRef`,
+missing precision, and an `ms_level=2` request with no spectra; repeat runs
+were deterministic and handle release lifecycle passed. This was an ad hoc
+release check outside `make check`; the repository regression gate remains
+pinned to `1.0.4` in `uv.lock`.

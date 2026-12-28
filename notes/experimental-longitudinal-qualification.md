@@ -4,7 +4,7 @@ Private data, derived adapters and full results live outside the repository in `
 
 ## Candidate and reproduce
 
-Qualified against consolidated candidate `6fe13efb43cd2c8b9666cf1b3af7afdd983cb828` (ChromaMCP `0.0.1`, schema `1.0`).
+Qualified against review candidate `ad2191fd2098e902abb0eaff2870a223ca55cab4` (ChromaMCP `0.0.1`, schema `1.0`). The prior result on `6fe13efb43cd2c8b9666cf1b3af7afdd983cb828` is preserved under `experimental/results/archive-6fe13ef/`; the `ad2191f` rerun changed only the recorded candidate/environment metadata and last-bit floating-point area values, with identical statuses, flags and baseline limits.
 
 ```sh
 uv run python ~/Agent/Projects/ChromaMCP/experimental/longitudinal_qualify.py
@@ -42,11 +42,11 @@ Trend reference period: `qc001..qc003`; monitored: `qc004..qc007`. All five seri
 | Artifact | SHA-256 |
 | --- | --- |
 | `DATASETS.md` | `fb130dc1841c95a65d74b9a6a0296de070be68b4af373330affa9054e043eb77` |
-| `experimental/longitudinal_qualify.py` | `9eb5074cce2911d4b55301535538e70460bf20e4beb6c2618e625bc0e32f1069` |
+| `experimental/longitudinal_qualify.py` | `65c6cda327b5c2148a2b3595dfd3fe753876d298255cde6e80d7725649d5cd2d` |
 | `experimental/metadata/zenodo-14001110.json` | `c7d10d9bd1a1e96f35a702599e891bf8501e69bb398aaf7a1e8f90e2ba33a653` |
 | `experimental/metadata/manifest-14001110.json` | `38a59c4f82bb268b8a2decdabb309555d5b5fe1b894cf69adf41cadef5e84d31` |
-| `experimental/results/experimental-longitudinal-qualification.json` | `c7e9cf0e9690e0dbca141371db4a5eb281a2bbd0e3c05705826d33ab7ca8ff70` |
-| `experimental/results/experimental-longitudinal-qualification.md` | `e192de702511596fcdc200321b73c47e9547b9bd457555718cccc2ad7a37db9a` |
+| `experimental/results/experimental-longitudinal-qualification.json` | `e0a043ee86ec14b733f759a0459d00e923ca0b94bce50c438d911f539b9529f1` |
+| `experimental/results/experimental-longitudinal-qualification.md` | `8d2acd5f9169c9677d7df503a4999fded7aaf191a65575f165f09926593c5ae8` |
 
 Full machine-readable result: `experimental/results/experimental-longitudinal-qualification.json`.
 

@@ -232,3 +232,15 @@ def test_yaml_merge_cannot_override_a_limit() -> None:
     text = _VALID.replace("    value: 2.0", "    <<: {value: 2000}\n    value: 200")
     with pytest.raises(CriteriaError, match="duplicate"):
         parse_criteria(text)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("  technique: LC", "  technique: [LC]"),
+        ('    operator: ">="', '    operator: [">="]'),
+    ],
+)
+def test_unhashable_technique_and_operator_are_refused(old: str, new: str) -> None:
+    with pytest.raises(CriteriaError):
+        parse_criteria(_VALID.replace(old, new))

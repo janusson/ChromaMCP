@@ -991,26 +991,42 @@ def _replicate_statistics(
                 numbers = [
                     float(item["value"]) for item in values if item["value"] is not None
                 ]
-                mean = math.fsum(numbers) / len(numbers)
-                variance = math.fsum((value - mean) ** 2 for value in numbers) / (
-                    len(numbers) - 1
-                )
-                sample_sd = math.sqrt(variance)
                 try:
-                    rsd = rsd_replicates(numbers)
-                except ChromamcpError as exc:
-                    stat["status"] = _VERDICT_NOT_EVALUATED
-                    stat["reason"] = str(exc)
-                else:
-                    stat["mean"] = mean
-                    stat["sample_sd"] = sample_sd
-                    stat["rsd_percent"] = rsd.value
-                    stat["formula_id"] = rsd.formula_id
-                    stat["estimator_fixture_tolerance"] = (
-                        None
-                        if rsd.estimator_fixture_tolerance is None
-                        else asdict(rsd.estimator_fixture_tolerance)
+                    if not all(math.isfinite(value) for value in numbers):
+                        raise ValueError("non-finite replicate value")
+                    mean = math.fsum(numbers) / len(numbers)
+                    variance = math.fsum((value - mean) ** 2 for value in numbers) / (
+                        len(numbers) - 1
                     )
+                    sample_sd = math.sqrt(variance)
+                except (OverflowError, ValueError):
+                    stat["status"] = _VERDICT_NOT_EVALUATED
+                    stat["reason"] = (
+                        "replicate statistic arithmetic overflowed float64 or "
+                        "encountered a non-finite value."
+                    )
+                else:
+                    if not (math.isfinite(mean) and math.isfinite(sample_sd)):
+                        stat["status"] = _VERDICT_NOT_EVALUATED
+                        stat["reason"] = (
+                            "replicate statistic arithmetic produced a non-finite value."
+                        )
+                    else:
+                        try:
+                            rsd = rsd_replicates(numbers)
+                        except ChromamcpError as exc:
+                            stat["status"] = _VERDICT_NOT_EVALUATED
+                            stat["reason"] = str(exc)
+                        else:
+                            stat["mean"] = mean
+                            stat["sample_sd"] = sample_sd
+                            stat["rsd_percent"] = rsd.value
+                            stat["formula_id"] = rsd.formula_id
+                            stat["estimator_fixture_tolerance"] = (
+                                None
+                                if rsd.estimator_fixture_tolerance is None
+                                else asdict(rsd.estimator_fixture_tolerance)
+                            )
             statistics.append(stat)
             by_group.setdefault(request.replicate_group, []).append(stat)
     return statistics, by_group

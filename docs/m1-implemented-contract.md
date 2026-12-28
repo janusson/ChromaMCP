@@ -56,7 +56,10 @@ its neighbours; otherwise the discrete sample maximum is reported with `interpol
 discrete apex is never presented as an interpolated one.
 
 A width at a fraction of height is the first crossing of that level, linearly interpolated between
-the bracketing samples, measured above an explicit baseline that is never defaulted to zero. A
+the last point at or above the level and the next measured sample below it, walking outward from
+the apex vertex (the interpolated apex when the apex is interpolated, otherwise the apex sample)
+through every measured sample in time order, measured above an explicit baseline that is never
+defaulted to zero. A
 requested level above the discrete apex sample is refused rather than bracketed against a
 neighbouring feature. A trace containing a non-finite sample is refused rather than measured around
 the gap. `TANGENT_SKIM` is refused, not approximated.
@@ -170,15 +173,26 @@ uv pip install --python "$tmp/venv/bin/python" dist/chromamcp-0.0.1-py3-none-any
 
 The wheel carries the typed `chromamcp` package (`py.typed`), `LICENSE`, and only
 the declared runtime dependency metadata; tests are not included in the wheel.
-The smoke check imports the installed package from `site-packages`, measures a
-synthetic Gaussian and starts the stdio server to complete `initialize` and
-`tools/list`.
+On 2026-12-27, a clean wheel from the candidate tree was installed into a fresh
+Python 3.13.18 environment and imported as `0.0.1` from `site-packages`. Over
+real stdio JSON-RPC, that installation completed `initialize` and `tools/list`
+for all seven tools and exercised the representative `load_chromatogram` →
+`integrate_peaks` → `compute_suitability` → `assess_sequence` → `trend_qc`
+workflow on synthetic fixtures, including explicit refusals, handle release and
+deterministic evidence; the documented client JSON blocks in all five client
+docs were launched as configured with the installed interpreter. A separate
+isolated environment with released `msmcp==1.1.0` exercised stored and
+reconstructed channels and the adapter refusals. The ad hoc workflow scripts
+are outside `make check`; no GUI client was exercised. Details are recorded in
+`docs/independent-validation.md`.
 
 ## What is not established
 
-- Numerical estimator behaviour is tested on synthetic fixtures. ChromaMCP has not been evaluated
-  on a real laboratory method, a vendor trace, or a published dataset, and this repository makes no
-  claim about that.
+- Numerical estimator behaviour is tested on synthetic fixtures. Experimental
+  software-workflow qualification on external datasets is recorded separately in
+  `notes/experimental-qualification.md` and
+  `notes/experimental-longitudinal-qualification.md`; neither establishes
+  analytical-method performance for a laboratory method or a caller's trace.
 - The transcription in `SOURCES.md` was checked against two free documents. The USP text was read
   through a reader proxy because the publisher's site refuses non-browser clients, and the register
   says so. A person should check the transcribed rows against a directly obtained copy before any
