@@ -206,7 +206,8 @@ summarisable, while peak integration is now refused with the recorded `not-appli
 basedpyright all passed), including direct reader checks for every recognized type,
 subtype/parent handling, conflicting-type refusal, eligibility enforcement at server, sequence and
 trend boundaries, and an independent over-the-wire absorption-chromatogram workflow using retained
-type terms and explicit absorbance units.
+type terms and explicit absorbance units. The same gate passed in a clean clone of
+`c6c17b81a42380d989a05129fa103d1beff33d37` (`446 passed in 22.60s`).
 
 ## Packaging and isolated installation check
 
@@ -234,7 +235,16 @@ docs were launched as configured with the installed interpreter. A separate
 isolated environment with released `msmcp==1.1.0` exercised stored and
 reconstructed channels and the adapter refusals. The ad hoc workflow scripts
 are outside `make check`; no GUI client was exercised. Details are recorded in
-`docs/independent-validation.md`.
+`docs/independent-validation.md`. On 2026-12-28 the same isolated workflow was
+repeated for the wheel built from clean clone `c6c17b8`: `initialize` and
+`tools/list` exposed all seven tools; TIC load, summary, peak integration,
+suitability, sequence assessment, trend QC and handle release succeeded;
+refusals covered a released handle, a recognized pressure channel
+(`not-applicable`), an unlisted type (`not-evaluated`), a vendor `.raw` input
+(`MSConvert` guidance), a path outside `CHROMAMCP_ALLOWED_ROOT` and an
+out-of-range channel; a separate isolated environment with released
+`msmcp==1.1.0` reconstructed TIC/BPC/XIC channels over stdio with retained
+origin, eligibility and `unknown` intensity unit.
 
 ## What is not established
 

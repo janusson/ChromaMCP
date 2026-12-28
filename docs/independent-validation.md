@@ -162,6 +162,46 @@ ad hoc release tooling and are not committed.
   trapezoid-minus-baseline integrals. Refusals, deterministic repeat and handle
   release lifecycle passed.
 
+## Post-merge PSI-MS increment checks (2026-12-28)
+
+These checks ran against candidate commit
+`c6c17b81a42380d989a05129fa103d1beff33d37` on `feat/psi-ms-chromatogram-types`;
+scripts were ad hoc release tooling and are not committed.
+
+- **Targeted differential against `ad2191f`** (whose `src` and `tests` trees are
+  identical to merged `main` at `4205be8`): separate stdio servers ran the same
+  synthetic eligible-TIC workflow (`load_chromatogram`,
+  `summarise_chromatogram`, `integrate_peaks`, `compute_suitability`,
+  `assess_sequence`, `trend_qc`, `release_reference`). After removing additive
+  metadata keys (`reader_scope`, `chromatogram_type_terms`,
+  `measurement_eligibility`, `chromatogram_kind`, `chromatogram`, `scope`) and
+  the `event.timestamp_utc` run-time field, every pre-existing response field
+  was identical, including all measured values. Absorption moved from `other`
+  to `absorption` (`eligible`) with unchanged measurements; pressure moved from
+  `other` to `pressure` (`not-applicable`) and unlisted stayed `other`
+  (`not-evaluated`); both remained loadable and summarisable, and peak
+  integration on pressure and unlisted channels — which had been allowed at
+  `ad2191f` — is now refused with the recorded reason. Candidate additive
+  metadata was present in load, integration, suitability, sequence and trend
+  evidence.
+- **Clean-clone gate**: `make check` in a fresh clone of `c6c17b8` gave Ruff
+  format 82 files already formatted, Ruff check passed, mypy 58 source files,
+  basedpyright 0 errors/warnings/notes, and `446 passed in 22.60s`.
+- **Fresh wheel and isolated stdio**: `uv build --out-dir` from the clean clone
+  produced `chromamcp-0.0.1-py3-none-any.whl`; installing it into a fresh
+  Python 3.13.18 environment imported `0.0.1` from `site-packages`. Over real
+  stdio JSON-RPC all seven tools were listed; an eligible TIC workflow returned
+  retained `cv_ref` term metadata, eligibility, units, measured peaks, the
+  suitability panel and sequence/trend provenance; refusals covered a released
+  handle, a recognized pressure channel, an unlisted type, a vendor `.raw`
+  input, a path outside `CHROMAMCP_ALLOWED_ROOT` and an out-of-range channel.
+  A second isolated environment with released `msmcp==1.1.0` reconstructed
+  TIC/BPC/XIC channels over stdio with `reconstructed_from_spectra` origin,
+  empty `chromatogram_type_terms`, `eligible` status and `unknown` intensity.
+- **Not repeated**: the external experimental qualification recorded at
+  `ad2191f` was not rerun; the differential above and the unchanged metric
+  modules are the basis for treating those results as still applicable.
+
 ## Demonstrated defects and candidate remediation
 
 Each row records a defect reproduced on the named baseline before its minimal
