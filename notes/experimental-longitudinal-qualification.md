@@ -4,7 +4,7 @@ Private data, derived adapters and full results live outside the repository in `
 
 ## Candidate and reproduce
 
-Qualified against review candidate `ad2191fd2098e902abb0e2870a223ca55cab4` (ChromaMCP `0.0.1`, schema `1.0`). The prior result on `6fe13efb43cd2c8b9666cf1b3af7afdd983cb828` is preserved under `experimental/results/archive-6fe13ef/`; the `ad2191f` rerun changed only the recorded candidate/environment metadata and last-bit floating-point area values, with identical statuses, flags and baseline limits.
+Qualified against review candidate `ad2191fd2098e902abb0eaff2870a223ca55cab4` (ChromaMCP `0.0.1`, schema `1.0`). The prior result on `6fe13efb43cd2c8b9666cf1b3af7afdd983cb828` is preserved under `experimental/results/archive-6fe13ef/`; the `ad2191f` rerun changed only the recorded candidate/environment metadata and last-bit floating-point area values, with identical statuses, flags and baseline limits.
 
 ```sh
 uv run python ~/Agent/Projects/ChromaMCP/experimental/longitudinal_qualify.py

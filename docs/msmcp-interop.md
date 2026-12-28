@@ -59,6 +59,12 @@ no counts or detector units are inferred.
   size limit and `max_spectra` overflow are refused with typed ChromaMCP
   errors. MSMCP's optional Numpress decoder missing is an explicit
   `DependencyUnavailableError` with installation guidance.
+- An installed `msmcp` version outside the released `>=1.0.3,<2` range is
+  refused with `DependencyUnavailableError`. This includes pre-release,
+  development and local versions such as `1.0.2rc1`, `1.0.3rc1`, `1.0.3.dev0`
+  and `1.0.3+a1`, whose suffix digits must not be read as part of the release
+  number. Post-releases such as `1.0.3.post1` are accepted as released
+  versions.
 - The adapter does not pass through native `chromatogramList`; stored channels
   continue through ChromaMCP's native reader.
 

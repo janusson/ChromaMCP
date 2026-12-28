@@ -7,7 +7,7 @@ repository. The authorization record is `~/Agent/Projects/ChromaMCP/DATASETS.md`
 
 ## Reproduce
 
-Latest rerun on review candidate `ad2191fd2098e902abb0e2870a223ca55cab4`
+Latest rerun on review candidate `ad2191fd2098e902abb0eaff2870a223ca55cab4`
 (generated_at_utc `2026-12-27T03:06:16Z`):
 
 ```sh
