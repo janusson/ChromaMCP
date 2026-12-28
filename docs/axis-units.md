@@ -33,19 +33,61 @@ remain available for provenance. Both time arrays are read-only float64.
 
 ## Reader scope and structural counts
 
-The reader handles inline TIC, XIC, and BPC chromatogram terms and the time and
+The reader handles inline PSI-MS chromatogram type terms and the time and
 intensity arrays described above. It checks each `chromatogramList` and
 `binaryDataArrayList` declared `count` against the number of corresponding
 child elements. The pinned mzML 1.1.0 schema defines both attributes as required
 non-negative integers. A missing, invalid, or mismatched count is refused.
+
+## Chromatogram type terms
+
+The reader classifies a channel from the explicit PSI-MS `chromatogram type`
+(`MS:1000626`) terms on the `<chromatogram>` element. The definitions below are
+transcribed from the PSI-MS controlled vocabulary version 4.2.12 identified
+above (bytes SHA-256 `b3edca8427e684766ace537ee51851fce51ae5993774b97615527271ada99486`).
+
+| Accession | CV term | CV definition | Reader `kind` |
+|---|---|---|---|
+| `MS:1000235` | total ion current chromatogram | Representation of the total ion current detected in each of a series of mass spectra versus time. | `tic` |
+| `MS:1000627` | selected ion current chromatogram | Representation of an array of the measurements of a specific single ion current versus time. | `xic` |
+| `MS:1000628` | basepeak chromatogram | Representation of an array of the most intense peaks versus time. | `bpc` |
+| `MS:1000810` | ion current chromatogram | Representation of the current of ions versus time. | `ion_current` |
+| `MS:1001472` | selected ion monitoring chromatogram | Representation of an array of the measurements of a selectively monitored ion versus time. | `sim` |
+| `MS:1001473` | selected reaction monitoring chromatogram | Representation of an array of the measurements of a selectively monitored reaction versus time. | `srm` |
+| `MS:4000025` | precursor ion current chromatogram | Representation of the ion current assigned to detected precursors in the series of all MS1 spectra versus time. | `precursor_ion_current` |
+| `MS:1000811` | electromagnetic radiation chromatogram | Representation of electromagnetic properties versus time. | `electromagnetic_radiation` |
+| `MS:1000812` | absorption chromatogram | Representation of light absorbed by the sample versus time. | `absorption` |
+| `MS:1000813` | emission chromatogram | Representation of light emitted by the sample versus time. | `emission` |
+| `MS:1002715` | temperature chromatogram | Representation of temperature versus time. | `temperature` |
+| `MS:1003019` | pressure chromatogram | Representation of chromatographic pressure versus time. | `pressure` |
+| `MS:1003020` | flow rate chromatogram | Representation of the chromatographic flow rate versus time. | `flow_rate` |
+
+The vocabulary places `MS:1000235`, `MS:1000627`, `MS:1000628`, `MS:1001472`,
+`MS:1001473` and `MS:4000025` under `MS:1000810`, and `MS:1000812` and
+`MS:1000813` under `MS:1000811`; the remaining recognized terms are direct
+`MS:1000626` children. `MS:4000104` (total ion currents) is a tabular
+representation rather than a time-and-intensity chromatogram and is not
+classified as one.
+A declared subtype therefore takes precedence over its declared parent, while
+declared sibling or unrelated type terms are refused as conflicting rather
+than resolved by preference. Classification uses the declared accession; the
+declared `name` is retained verbatim without validating it. A channel with no
+recognized type term is reported as `other` without name-based inference; an
+unlisted type term is not retained because the reader does not ship the full CV
+hierarchy. The recognized terms are preserved in order as
+`chromatogram_type_terms` (accession and source name) on each channel.
+Recognizing a type term does not infer detector, wavelength, polarity, isolation
+or transition semantics, and does not convert or infer an intensity unit.
 
 The reader does not resolve `referenceableParamGroupRef`; chromatogram content
 using those references is refused with a request to re-export parameters inline.
 An array that declares both 32-bit and 64-bit precision terms, or both zlib
 compression and no-compression terms, is refused rather than choosing one;
 missing precision is refused even when the payload is empty. Conflicting
-chromatogram-type terms, and a missing, non-numeric, non-finite or duplicated
-selected ion m/z term, are refused rather than resolved to a preferred value.
+recognized chromatogram-type terms, and a missing, non-numeric, non-finite or
+duplicated selected ion m/z term, are refused rather than resolved to a
+preferred value. Additional non-time/intensity binary arrays are decoded for
+structural checks and are not exposed; their semantics are not interpreted.
 The official [HUPO-PSI indexed mzML schema](https://github.com/HUPO-PSI/mzML/blob/master/schema/schema_1.1/mzML1.1.1_idx.xsd)
 defines `indexedmzML` as a container for mzML plus index content. This reader
 refuses that wrapper and asks for plain mzML. It does not inspect spectra,

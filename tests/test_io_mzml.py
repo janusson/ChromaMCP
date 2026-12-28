@@ -29,6 +29,7 @@ from chromamcp.errors import (
 )
 from chromamcp.io import (
     ChromatogramKind,
+    ChromatogramTypeTerm,
     mzml,
     read_chromatograms,
     read_chromatograms_with_source,
@@ -39,6 +40,17 @@ from chromamcp.io import (
 # --- synthetic mzML builder -------------------------------------------------
 _ACC_TIC = "MS:1000235"
 _ACC_XIC = "MS:1000627"
+_ACC_BPC = "MS:1000628"
+_ACC_ION_CURRENT = "MS:1000810"
+_ACC_EMR = "MS:1000811"
+_ACC_ABSORPTION = "MS:1000812"
+_ACC_EMISSION = "MS:1000813"
+_ACC_SIM = "MS:1001472"
+_ACC_SRM = "MS:1001473"
+_ACC_PRECURSOR_ION_CURRENT = "MS:4000025"
+_ACC_TEMPERATURE = "MS:1002715"
+_ACC_PRESSURE = "MS:1003019"
+_ACC_FLOW_RATE = "MS:1003020"
 _ACC_TIME = "MS:1000595"
 _ACC_INTENSITY = "MS:1000515"
 _ACC_SELECTED_ION_MZ = "MS:1000744"
@@ -264,6 +276,201 @@ def test_read_chromatograms_returns_all_in_order(tmp_path: Path) -> None:
         ChromatogramKind.TIC,
         ChromatogramKind.XIC,
     ]
+
+
+@pytest.mark.parametrize(
+    ("accession", "name", "kind"),
+    [
+        (_ACC_TIC, "total ion current chromatogram", ChromatogramKind.TIC),
+        (_ACC_XIC, "selected ion current chromatogram", ChromatogramKind.XIC),
+        (_ACC_BPC, "basepeak chromatogram", ChromatogramKind.BPC),
+        (_ACC_ION_CURRENT, "ion current chromatogram", ChromatogramKind.ION_CURRENT),
+        (_ACC_SIM, "selected ion monitoring chromatogram", ChromatogramKind.SIM),
+        (_ACC_SRM, "selected reaction monitoring chromatogram", ChromatogramKind.SRM),
+        (
+            _ACC_PRECURSOR_ION_CURRENT,
+            "precursor ion current chromatogram",
+            ChromatogramKind.PRECURSOR_ION_CURRENT,
+        ),
+        (
+            _ACC_EMR,
+            "electromagnetic radiation chromatogram",
+            ChromatogramKind.ELECTROMAGNETIC_RADIATION,
+        ),
+        (_ACC_ABSORPTION, "absorption chromatogram", ChromatogramKind.ABSORPTION),
+        (_ACC_EMISSION, "emission chromatogram", ChromatogramKind.EMISSION),
+        (_ACC_TEMPERATURE, "temperature chromatogram", ChromatogramKind.TEMPERATURE),
+        (_ACC_PRESSURE, "pressure chromatogram", ChromatogramKind.PRESSURE),
+        (_ACC_FLOW_RATE, "flow rate chromatogram", ChromatogramKind.FLOW_RATE),
+    ],
+)
+def test_recognized_psi_ms_chromatogram_types_are_classified_and_retained(
+    tmp_path: Path,
+    accession: str,
+    name: str,
+    kind: ChromatogramKind,
+) -> None:
+    doc = _document(
+        [
+            _chromatogram(
+                "channel",
+                kind_accession=accession,
+                kind_name=name,
+                time=[0.0, 0.5, 1.0],
+                intensity=[0.1, 0.8, 0.2],
+            )
+        ]
+    )
+    chrom = read_chromatograms(_write(tmp_path, doc))[0]
+
+    assert chrom.kind is kind
+    assert chrom.chromatogram_type_terms == (
+        ChromatogramTypeTerm(accession=accession, name=name),
+    )
+    np.testing.assert_array_equal(chrom.intensity, [0.1, 0.8, 0.2])
+
+
+def test_absorption_chromatogram_retains_absorbance_unit_without_conversion(
+    tmp_path: Path,
+) -> None:
+    doc = _document(
+        [
+            _chromatogram(
+                "uv_230",
+                kind_accession=_ACC_ABSORPTION,
+                kind_name="absorption chromatogram",
+                time=[0.0, 0.5, 1.0],
+                intensity=[0.1, 0.8, 0.2],
+                intensity_unit=("UO:0000269", "absorbance unit"),
+            )
+        ]
+    )
+    chrom = read_chromatograms(_write(tmp_path, doc))[0]
+
+    assert chrom.kind is ChromatogramKind.ABSORPTION
+    assert chrom.intensity_unit == "absorbance unit"
+    assert chrom.intensity_unit_accession == "UO:0000269"
+    assert chrom.intensity_unit_name == "absorbance unit"
+    assert chrom.intensity_unit_cv_ref == "UO"
+    np.testing.assert_array_equal(chrom.intensity, [0.1, 0.8, 0.2])
+    np.testing.assert_array_equal(chrom.time, [0.0, 0.5, 1.0])
+
+
+def test_declared_subtype_takes_precedence_over_declared_cv_parent(
+    tmp_path: Path,
+) -> None:
+    doc = _document(
+        [
+            _chromatogram(
+                "uv_230",
+                kind_accession=_ACC_ABSORPTION,
+                kind_name="absorption chromatogram",
+                time=[0.0],
+                intensity=[1.0],
+            )
+        ]
+    ).replace(
+        'name="absorption chromatogram" value=""/>',
+        'name="absorption chromatogram" value=""/>'
+        f'<cvParam cvRef="MS" accession="{_ACC_EMR}" '
+        'name="electromagnetic radiation chromatogram" value=""/>',
+    )
+    chrom = read_chromatograms(_write(tmp_path, doc))[0]
+
+    assert chrom.kind is ChromatogramKind.ABSORPTION
+    assert chrom.chromatogram_type_terms == (
+        ChromatogramTypeTerm(accession=_ACC_ABSORPTION, name="absorption chromatogram"),
+        ChromatogramTypeTerm(
+            accession=_ACC_EMR, name="electromagnetic radiation chromatogram"
+        ),
+    )
+
+
+def test_declared_accession_drives_classification_and_source_name_is_retained(
+    tmp_path: Path,
+) -> None:
+    doc = _document(
+        [
+            _chromatogram(
+                "uv_230",
+                kind_accession=_ACC_ABSORPTION,
+                kind_name="source label not in the vocabulary",
+                time=[0.0],
+                intensity=[1.0],
+            )
+        ]
+    )
+    chrom = read_chromatograms(_write(tmp_path, doc))[0]
+
+    assert chrom.kind is ChromatogramKind.ABSORPTION
+    assert chrom.chromatogram_type_terms == (
+        ChromatogramTypeTerm(
+            accession=_ACC_ABSORPTION,
+            name="source label not in the vocabulary",
+        ),
+    )
+
+
+def test_unlisted_chromatogram_type_is_reported_as_other_without_guessing(
+    tmp_path: Path,
+) -> None:
+    doc = _document(
+        [
+            _chromatogram(
+                "custom",
+                kind_accession="MS:9999999",
+                kind_name="unlisted chromatogram term",
+                time=[0.0],
+                intensity=[1.0],
+            )
+        ]
+    )
+    chrom = read_chromatograms(_write(tmp_path, doc))[0]
+
+    assert chrom.kind is ChromatogramKind.OTHER
+    assert chrom.chromatogram_type_terms == ()
+
+
+def test_conflicting_non_ms_type_terms_are_refused(tmp_path: Path) -> None:
+    doc = _document(
+        [
+            _chromatogram(
+                "uv",
+                kind_accession=_ACC_ABSORPTION,
+                kind_name="absorption chromatogram",
+                time=[0.0],
+                intensity=[1.0],
+            )
+        ]
+    ).replace(
+        'name="absorption chromatogram" value=""/>',
+        'name="absorption chromatogram" value=""/>'
+        f'<cvParam cvRef="MS" accession="{_ACC_EMISSION}" '
+        'name="emission chromatogram" value=""/>',
+    )
+    with pytest.raises(MalformedFileError, match="conflicting type terms"):
+        read_chromatograms(_write(tmp_path, doc))
+
+
+def test_conflicting_cross_family_type_terms_are_refused(tmp_path: Path) -> None:
+    doc = _document(
+        [
+            _chromatogram(
+                "uv",
+                kind_accession=_ACC_ABSORPTION,
+                kind_name="absorption chromatogram",
+                time=[0.0],
+                intensity=[1.0],
+            )
+        ]
+    ).replace(
+        'name="absorption chromatogram" value=""/>',
+        'name="absorption chromatogram" value=""/>'
+        f'<cvParam cvRef="MS" accession="{_ACC_TIC}" '
+        'name="total ion current chromatogram" value=""/>',
+    )
+    with pytest.raises(MalformedFileError, match="conflicting type terms"):
+        read_chromatograms(_write(tmp_path, doc))
 
 
 def test_document_without_chromatogram_list_is_empty(tmp_path: Path) -> None:

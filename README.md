@@ -2,13 +2,13 @@
 
 > **Status: bounded M1–M3 implementation candidate on `main` (PR #9 merged at `4205be8`); no package release or tag has been published.** The repository contains a working local stdio MCP server for mzML chromatogram ingestion, cited chromatographic metrics, bounded sequence evaluation and bounded longitudinal QC. It is not a released product, and it makes no claim of fitness for a regulated decision or established analytical-method performance.
 
-An MCP server intended to give AI clients chromatographic domain tools — so that a question about a method, a system, or a procedure resolves against a named source and explicit evidence rather than a plausible-sounding paragraph.
+An MCP server intended to give AI clients chromatographic domain tools for analytical chromatography, including LC-MS, GC-MS and non-MS detector channels stored in mzML — so that a question about a method, a system, or a procedure resolves against a named source and explicit evidence rather than a plausible-sounding paragraph.
 
 ## What is implemented
 
 | Capability | Contract |
 | --- | --- |
-| mzML chromatogram ingestion | Inline TIC/XIC/BPC channels with explicit units, 32/64-bit float arrays, zlib, one-read source SHA-256; indexedmzML, vendor formats and unimplemented features are refused with a reason |
+| mzML chromatogram ingestion | Inline PSI-MS chromatogram channels — TIC/XIC/BPC/SIM/SRM, non-MS absorption/emission and ancillary types — with explicit units, retained type terms, 32/64-bit float arrays, zlib, one-read source SHA-256; indexedmzML, vendor formats and unimplemented features are refused with a reason |
 | Peak geometry and suitability panel | Explicit linear baseline, three-point parabolic apex with documented fallback, first-crossing widths, cited formulas in `SOURCES.md` and derived fixture bounds in `TOLERANCES.md` |
 | Criteria contract | Strict YAML parsing for laboratory-supplied limits; no default acceptance limits |
 | Bounded sequence evaluation | Explicit injections, peak windows, replicate statistics and pass/flag/not-evaluated verdicts with provenance (`docs/sequence-evaluation.md`) |

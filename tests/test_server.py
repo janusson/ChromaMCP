@@ -23,7 +23,13 @@ import pytest
 from chromamcp.errors import ReferenceError
 from chromamcp.security import ENV_ALLOWED_ROOT
 from chromamcp.server import ReferenceStore
-from tests.test_io_mzml import _ACC_TIC, _chromatogram, _document, _write
+from tests.test_io_mzml import (
+    _ACC_ABSORPTION,
+    _ACC_TIC,
+    _chromatogram,
+    _document,
+    _write,
+)
 
 _REF = "ptr:chrom:"
 _TOOLS = [
@@ -233,6 +239,68 @@ def test_load_summarise_release_round_trip(wire: _Wire, tmp_path: Path) -> None:
 
     after = wire.call("summarise_chromatogram", {"reference": reference})
     assert after["isError"] is True
+
+
+def test_absorption_chromatogram_type_units_and_measurements_cross_the_wire(
+    wire: _Wire, tmp_path: Path
+) -> None:
+    time = [0.0, 0.5, 1.0]
+    intensity = [0.2, 1.2, 0.2]
+    doc = _document(
+        [
+            _chromatogram(
+                "uv_230",
+                kind_accession=_ACC_ABSORPTION,
+                kind_name="absorption chromatogram",
+                time=time,
+                intensity=intensity,
+                intensity_unit=("UO:0000269", "absorbance unit"),
+            )
+        ]
+    )
+    path = _write(tmp_path, doc, "absorbance.mzML")
+
+    loaded = _payload(wire.call("load_chromatogram", {"path": str(path)}))
+    channel = loaded["channels"][0]
+    assert channel["id"] == "uv_230"
+    assert channel["kind"] == "absorption"
+    assert channel["chromatogram_type_terms"] == [
+        {
+            "accession": _ACC_ABSORPTION,
+            "name": "absorption chromatogram",
+        }
+    ]
+    assert channel["axes"]["intensity"]["unit"] == "absorbance unit"
+    assert channel["axes"]["intensity"]["source_unit"]["accession"] == "UO:0000269"
+
+    summary = _payload(
+        wire.call(
+            "summarise_chromatogram",
+            {"reference": str(loaded["reference"])},
+        )
+    )
+    assert (
+        summary["channels"][0]["chromatogram_type_terms"]
+        == (channel["chromatogram_type_terms"])
+    )
+
+    peaks = _payload(
+        wire.call(
+            "integrate_peaks",
+            {
+                "reference": str(loaded["reference"]),
+                "channel": 0,
+                "windows": [[0, 2]],
+            },
+        )
+    )
+    row = peaks["peaks"][0]
+    assert row["intensity_unit"] == "absorbance unit"
+    assert row["apex"]["height"] == pytest.approx(1.0)
+    assert row["measurements"]["height"]["value"] == pytest.approx(1.0)
+    assert row["measurements"]["height"]["unit"] == "absorbance unit"
+    assert row["measurements"]["area"]["value"] == pytest.approx(0.5)
+    assert row["measurements"]["area"]["unit"] == "absorbance unit·min"
 
 
 def test_a_100k_point_chromatogram_round_trips_as_a_handle(

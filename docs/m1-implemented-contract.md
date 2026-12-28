@@ -24,7 +24,7 @@ path contains no LLM: `server/` is the only package that imports the MCP SDK.
 
 | In M1 | Not in M1 |
 |---|---|
-| mzML chromatogram ingestion (TIC, XIC, BPC) | Vendor raw formats — refused with a conversion instruction |
+| mzML chromatogram ingestion (TIC, XIC, BPC, SIM, SRM and non-MS absorption/emission plus recognized ancillary PSI-MS types) | Vendor raw formats — refused with a conversion instruction |
 | Optional bounded adapter to released MSMCP for spectrum-derived TIC/BPC/XIC with explicit stored/reconstructed origin | Native chromatogramList in the adapter; referenceable parameter-group resolution; unreleased upstream branches |
 | Pure metric functions with cited formula ids | Peak detection or integration as a feature |
 | Synthetic fixtures with analytic ground truth | Sequence evaluation, drift and trend logic (M3) |
@@ -33,9 +33,16 @@ path contains no LLM: `server/` is the only package that imports the MCP SDK.
 
 ## Ingestion: supported, refused, never done
 
-Supported: inline `binaryDataArray` content for TIC (`MS:1000235`), XIC (`MS:1000627`) and BPC
-(`MS:1000628`); 32- and 64-bit precision; zlib compression; an explicit time `unitAccession`
-(second or minute); declared `count` attributes checked against the child elements.
+Supported: inline `binaryDataArray` content with recognized PSI-MS chromatogram type terms —
+TIC (`MS:1000235`), XIC (`MS:1000627`), BPC (`MS:1000628`), SIM (`MS:1001472`), SRM
+(`MS:1001473`), ion current (`MS:1000810`), precursor ion current (`MS:4000025`), absorption
+(`MS:1000812`), emission (`MS:1000813`), electromagnetic radiation (`MS:1000811`), temperature
+(`MS:1002715`), pressure (`MS:1003019`) and flow rate (`MS:1003020`) — with declared type terms
+retained verbatim; 32- and 64-bit
+precision; zlib compression; an explicit time `unitAccession` (second or minute); declared
+`count` attributes checked against the child elements. A declared subtype takes precedence over
+its declared CV parent; unrelated recognized type terms are refused as conflicting and unlisted
+type terms are reported as `other` without guessing.
 
 Refused, each with a reason: the `indexedmzML` wrapper; `referenceableParamGroupRef` terms;
 MS-Numpress arrays; an array with no precision term; a time unit given by name without an
@@ -157,6 +164,14 @@ rather than against the generating parameter. `docs/independent-validation.md` r
 synthetic check suite with its own reference formulas, derived tolerances, refusal checks and
 over-the-wire MCP checks; its applicability remains synthetic and `not-evaluated` for any caller
 trace.
+
+The post-merge PSI-MS chromatogram-type increment changes ingestion classification and additive
+channel metadata only; the metric equations and geometry remain those qualified at `ad2191f`, so
+external experimental qualification was not rerun for it. On 2026-12-28, the synthetic gate on
+`feat/psi-ms-chromatogram-types` passed `make check` with 421 tests, including direct reader checks
+for every recognized type, subtype/parent handling, conflicting-type refusal, and an independent
+over-the-wire absorption-chromatogram workflow using retained type terms and explicit absorbance
+units.
 
 ## Packaging and isolated installation check
 

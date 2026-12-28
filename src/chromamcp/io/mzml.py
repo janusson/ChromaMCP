@@ -1,6 +1,9 @@
 """mzML chromatogram reader (W1).
 
-Reads the chromatogram channels of an mzML file — TIC, XIC and BPC — into typed
+Reads the chromatogram channels of an mzML file — including ion-current channels
+(TIC, XIC, BPC, SIM, SRM, precursor ion current), non-MS
+electromagnetic-radiation channels (absorption, emission) and ancillary
+temperature/pressure/flow-rate channels — into typed
 :class:`Chromatogram` objects, using only the standard library and ``numpy``.
 
 **Why a hand-written reader.**  The sibling project MSMCP parses mzML with the
@@ -31,9 +34,18 @@ rather than guessing:
 - *Compression.*  ``MS:1000574`` is zlib; ``MS:1000576`` **or the absence of a
   compression term** is uncompressed (absence has a single safe reading).
   MS-Numpress arrays are refused with an instruction to re-export.
-- *Kind.*  A chromatogram is classified as TIC (``MS:1000235``), XIC
-  (``MS:1000627``) or BPC (``MS:1000628``); anything else is
-  :attr:`ChromatogramKind.OTHER`.
+- *Kind.*  A chromatogram is classified from its explicit PSI-MS chromatogram
+  type terms: TIC (``MS:1000235``), XIC (``MS:1000627``), BPC (``MS:1000628``),
+  ion current (``MS:1000810``), SIM (``MS:1001472``), SRM (``MS:1001473``),
+  precursor ion current (``MS:4000025``), electromagnetic radiation
+  (``MS:1000811``), absorption (``MS:1000812``),
+  emission (``MS:1000813``), temperature (``MS:1002715``), pressure
+  (``MS:1003019``) or flow rate (``MS:1003020``); anything else is
+  :attr:`ChromatogramKind.OTHER`.  A declared subtype takes precedence over its
+  declared CV parent; unrelated recognized type terms are refused as
+  conflicting.  The recognized type terms are retained verbatim in
+  ``chromatogram_type_terms``.  Size, detector and intensity-unit semantics are
+  not inferred from the type term.
 - *Source identity.*  The file is read **once**, into memory, and the bytes are
   parsed from that buffer.  The SHA-256 the reader reports and the chromatograms
   it returns therefore describe the same bytes by construction — they cannot
@@ -81,6 +93,7 @@ __all__ = [
     "ORIGIN_STORED",
     "Chromatogram",
     "ChromatogramKind",
+    "ChromatogramTypeTerm",
     "SourceSnapshot",
     "read_chromatograms",
     "read_chromatograms_with_source",
@@ -97,7 +110,17 @@ __all__ = [
 # SOURCES.md.
 _ACC_TIC = "MS:1000235"  # total ion current chromatogram
 _ACC_XIC = "MS:1000627"  # selected ion current chromatogram
-_ACC_BPC = "MS:1000628"  # base peak chromatogram
+_ACC_BPC = "MS:1000628"  # basepeak chromatogram
+_ACC_ION_CURRENT = "MS:1000810"  # ion current chromatogram
+_ACC_EMR = "MS:1000811"  # electromagnetic radiation chromatogram
+_ACC_ABSORPTION = "MS:1000812"  # absorption chromatogram
+_ACC_EMISSION = "MS:1000813"  # emission chromatogram
+_ACC_SIM = "MS:1001472"  # selected ion monitoring chromatogram
+_ACC_SRM = "MS:1001473"  # selected reaction monitoring chromatogram
+_ACC_PRECURSOR_ION_CURRENT = "MS:4000025"  # precursor ion current chromatogram
+_ACC_TEMPERATURE = "MS:1002715"  # temperature chromatogram
+_ACC_PRESSURE = "MS:1003019"  # pressure chromatogram
+_ACC_FLOW_RATE = "MS:1003020"  # flow rate chromatogram
 _ACC_TIME_ARRAY = "MS:1000595"  # time array
 _ACC_INTENSITY_ARRAY = "MS:1000515"  # intensity array
 _ACC_MZ_ARRAY = "MS:1000514"  # m/z array
@@ -137,7 +160,58 @@ class ChromatogramKind(Enum):
     TIC = "tic"
     XIC = "xic"
     BPC = "bpc"
+    ION_CURRENT = "ion_current"
+    SIM = "sim"
+    SRM = "srm"
+    PRECURSOR_ION_CURRENT = "precursor_ion_current"
+    ELECTROMAGNETIC_RADIATION = "electromagnetic_radiation"
+    ABSORPTION = "absorption"
+    EMISSION = "emission"
+    TEMPERATURE = "temperature"
+    PRESSURE = "pressure"
+    FLOW_RATE = "flow_rate"
     OTHER = "other"
+
+
+#: Recognized PSI-MS chromatogram type terms.  Classification uses the
+#: accession; the declared name is retained alongside it without validating it.
+_CHROMATOGRAM_TYPES: dict[str, ChromatogramKind] = {
+    _ACC_TIC: ChromatogramKind.TIC,
+    _ACC_XIC: ChromatogramKind.XIC,
+    _ACC_BPC: ChromatogramKind.BPC,
+    _ACC_ION_CURRENT: ChromatogramKind.ION_CURRENT,
+    _ACC_SIM: ChromatogramKind.SIM,
+    _ACC_SRM: ChromatogramKind.SRM,
+    _ACC_PRECURSOR_ION_CURRENT: ChromatogramKind.PRECURSOR_ION_CURRENT,
+    _ACC_EMR: ChromatogramKind.ELECTROMAGNETIC_RADIATION,
+    _ACC_ABSORPTION: ChromatogramKind.ABSORPTION,
+    _ACC_EMISSION: ChromatogramKind.EMISSION,
+    _ACC_TEMPERATURE: ChromatogramKind.TEMPERATURE,
+    _ACC_PRESSURE: ChromatogramKind.PRESSURE,
+    _ACC_FLOW_RATE: ChromatogramKind.FLOW_RATE,
+}
+
+#: CV parent relationships among the recognized kinds (child -> parent).  A
+#: declared subtype and its declared parent describe one channel; sibling or
+#: unrelated terms are conflicting and refused.
+_CHROMATOGRAM_PARENT: dict[ChromatogramKind, ChromatogramKind] = {
+    ChromatogramKind.TIC: ChromatogramKind.ION_CURRENT,
+    ChromatogramKind.XIC: ChromatogramKind.ION_CURRENT,
+    ChromatogramKind.BPC: ChromatogramKind.ION_CURRENT,
+    ChromatogramKind.SIM: ChromatogramKind.ION_CURRENT,
+    ChromatogramKind.SRM: ChromatogramKind.ION_CURRENT,
+    ChromatogramKind.PRECURSOR_ION_CURRENT: ChromatogramKind.ION_CURRENT,
+    ChromatogramKind.ABSORPTION: ChromatogramKind.ELECTROMAGNETIC_RADIATION,
+    ChromatogramKind.EMISSION: ChromatogramKind.ELECTROMAGNETIC_RADIATION,
+}
+
+
+@dataclass(frozen=True, slots=True)
+class ChromatogramTypeTerm:
+    """One recognized chromatogram type CV term as declared in the source XML."""
+
+    accession: str
+    name: str | None
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -176,6 +250,8 @@ class Chromatogram:
     backend_version: str = __version__
     #: Parameters of spectrum-derived extraction, or ``None`` for stored data.
     extraction_parameters: dict[str, object] | None = None
+    #: Recognized chromatogram type terms declared in the source XML, in order.
+    chromatogram_type_terms: tuple[ChromatogramTypeTerm, ...] = ()
 
     @property
     def intensity_unit(self) -> str:
@@ -210,7 +286,10 @@ def reader_scope() -> dict[str, object]:
     return {
         "recognized": [
             "mzML run chromatogramList chromatogram entries",
-            "direct inline TIC, XIC, and BPC terms and selected ion m/z",
+            "direct inline PSI-MS chromatogram type terms (TIC, XIC, BPC, SIM, SRM, "
+            "ion current, precursor ion current, absorption, emission, "
+            "electromagnetic radiation, temperature, pressure, flow rate) and "
+            "selected ion m/z",
             "time and intensity arrays using 32-bit or 64-bit floats, uncompressed or zlib",
             "explicit second or minute time units, normalized to minutes",
         ],
@@ -469,23 +548,44 @@ def _empty_array() -> NDArray[np.float64]:
 # ---------------------------------------------------------------------------
 # Chromatogram parsing
 # ---------------------------------------------------------------------------
-def _classify(elem: ET.Element, chromatogram_id: str) -> ChromatogramKind:
-    accessions = _accessions(elem)
-    kinds = [
-        (accession, kind)
-        for accession, kind in (
-            (_ACC_TIC, ChromatogramKind.TIC),
-            (_ACC_XIC, ChromatogramKind.XIC),
-            (_ACC_BPC, ChromatogramKind.BPC),
+def _declared_type_terms(elem: ET.Element) -> tuple[ChromatogramTypeTerm, ...]:
+    """Collect recognized chromatogram type terms declared on the channel."""
+    terms: list[ChromatogramTypeTerm] = []
+    for child in elem:
+        if _local(child.tag) != "cvParam":
+            continue
+        accession = child.get("accession")
+        if accession is not None and accession in _CHROMATOGRAM_TYPES:
+            terms.append(
+                ChromatogramTypeTerm(
+                    accession=accession,
+                    name=child.get("name"),
+                )
+            )
+    return tuple(terms)
+
+
+def _classify(
+    terms: tuple[ChromatogramTypeTerm, ...], chromatogram_id: str
+) -> ChromatogramKind:
+    kinds = {_CHROMATOGRAM_TYPES[term.accession] for term in terms}
+    if not kinds:
+        return ChromatogramKind.OTHER
+    most_specific = set(kinds)
+    for kind in kinds:
+        parent = _CHROMATOGRAM_PARENT.get(kind)
+        while parent is not None:
+            most_specific.discard(parent)
+            parent = _CHROMATOGRAM_PARENT.get(parent)
+    if len(most_specific) > 1:
+        labels = ", ".join(
+            f"{term.accession} ({_CHROMATOGRAM_TYPES[term.accession].value})"
+            for term in terms
         )
-        if accession in accessions
-    ]
-    if len(kinds) > 1:
-        labels = ", ".join(f"{accession} ({kind.value})" for accession, kind in kinds)
         raise MalformedFileError(
             f"Chromatogram '{chromatogram_id}' has conflicting type terms: {labels}."
         )
-    return kinds[0][1] if kinds else ChromatogramKind.OTHER
+    return next(iter(most_specific))
 
 
 def _selected_ion_mz(elem: ET.Element, chromatogram_id: str) -> float | None:
@@ -700,9 +800,10 @@ def _parse_chromatogram(elem: ET.Element) -> Chromatogram:
     normalized_time = time if factor == 1.0 else time * factor
     normalized_time.setflags(write=False)
     assert time_unit[0] is not None  # required by the conversion lookup above
+    type_terms = _declared_type_terms(elem)
     return Chromatogram(
         id=chromatogram_id,
-        kind=_classify(elem, chromatogram_id),
+        kind=_classify(type_terms, chromatogram_id),
         time=normalized_time,
         intensity=intensity,
         source_time=time,
@@ -714,6 +815,7 @@ def _parse_chromatogram(elem: ET.Element) -> Chromatogram:
         intensity_unit_name=intensity_unit[1],
         intensity_unit_cv_ref=intensity_unit[2],
         target_mz=_selected_ion_mz(elem, chromatogram_id),
+        chromatogram_type_terms=type_terms,
     )
 
 

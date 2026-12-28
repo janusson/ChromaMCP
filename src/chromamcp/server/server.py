@@ -221,6 +221,10 @@ def _channel(index: int, chromatogram: Chromatogram) -> dict[str, object]:
         "index": index,
         "id": chromatogram.id,
         "kind": chromatogram.kind.value,
+        "chromatogram_type_terms": [
+            {"accession": term.accession, "name": term.name}
+            for term in chromatogram.chromatogram_type_terms
+        ],
         "n_points": chromatogram.n_points,
         "origin": chromatogram.origin,
         "backend": {

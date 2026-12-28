@@ -13,7 +13,7 @@ workflow described below.
 
 | Capability | ChromaMCP native reader | Released MSMCP 1.0.x | Released MassFlow v1.0.0 |
 |---|---|---|---|
-| Stored native `chromatogramList` channels | Yes (inline 32/64 float, zlib, explicit UO second/minute; TIC/XIC/BPC) | No (`iter_spectra` ignores chromatogramList) | No chromatogram extraction API |
+| Stored native `chromatogramList` channels | Yes (inline 32/64 float, zlib, explicit UO second/minute; recognized PSI-MS type terms including TIC/XIC/BPC and non-MS absorption/emission) | No (`iter_spectra` ignores chromatogramList) | No chromatogram extraction API |
 | Indexed mzML | Refused | SpectrumList inside indexedmzML is parsed | Matchms/pyteomics path; not exposed as chromatogram channels |
 | Referenceable parameter groups | Refused | Acquisition metadata groups only; core spectrum and binary CV terms ignore refs | Underlying pyteomics can resolve; MassFlow has no chromatogram API |
 | Compression / float encodings | zlib only, explicit 32/64 precision | 32/64 float, bounded zlib, optional MS-Numpress linear/PIC/SLOF and zlib combinations with `pynumpress==0.1.5`; missing precision defaults to 64 (adapter refuses) | Backend-dependent; no applicable chromatogram path |
