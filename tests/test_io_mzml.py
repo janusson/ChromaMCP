@@ -30,6 +30,7 @@ from chromamcp.errors import (
 from chromamcp.io import (
     ChromatogramKind,
     ChromatogramTypeTerm,
+    chromatogram_measurement_eligibility,
     mzml,
     read_chromatograms,
     read_chromatograms_with_source,
@@ -325,9 +326,67 @@ def test_recognized_psi_ms_chromatogram_types_are_classified_and_retained(
 
     assert chrom.kind is kind
     assert chrom.chromatogram_type_terms == (
-        ChromatogramTypeTerm(accession=accession, name=name),
+        ChromatogramTypeTerm(accession=accession, name=name, cv_ref="MS"),
     )
     np.testing.assert_array_equal(chrom.intensity, [0.1, 0.8, 0.2])
+
+
+@pytest.mark.parametrize(
+    ("kind", "status"),
+    [
+        (ChromatogramKind.TIC, "eligible"),
+        (ChromatogramKind.XIC, "eligible"),
+        (ChromatogramKind.BPC, "eligible"),
+        (ChromatogramKind.ION_CURRENT, "eligible"),
+        (ChromatogramKind.SIM, "eligible"),
+        (ChromatogramKind.SRM, "eligible"),
+        (ChromatogramKind.PRECURSOR_ION_CURRENT, "eligible"),
+        (ChromatogramKind.ELECTROMAGNETIC_RADIATION, "eligible"),
+        (ChromatogramKind.ABSORPTION, "eligible"),
+        (ChromatogramKind.EMISSION, "eligible"),
+        (ChromatogramKind.TEMPERATURE, "not-applicable"),
+        (ChromatogramKind.PRESSURE, "not-applicable"),
+        (ChromatogramKind.FLOW_RATE, "not-applicable"),
+        (ChromatogramKind.OTHER, "not-evaluated"),
+    ],
+)
+def test_measurement_eligibility_is_explicit_for_every_channel_kind(
+    kind: ChromatogramKind, status: str
+) -> None:
+    eligibility = chromatogram_measurement_eligibility(kind)
+
+    assert eligibility.status == status
+    assert eligibility.eligible is (status == "eligible")
+    assert "not detector linearity" in eligibility.scope
+    assert eligibility.as_dict()["scope"] == eligibility.scope
+    if status == "eligible":
+        assert eligibility.reason is None
+    else:
+        assert eligibility.reason
+
+
+def test_ancillary_temperature_channel_is_ingested_but_not_measurement_eligible(
+    tmp_path: Path,
+) -> None:
+    doc = _document(
+        [
+            _chromatogram(
+                "oven",
+                kind_accession=_ACC_TEMPERATURE,
+                kind_name="temperature chromatogram",
+                time=[0.0, 0.5, 1.0],
+                intensity=[40.0, 41.0, 42.0],
+            )
+        ]
+    )
+    chrom = read_chromatograms(_write(tmp_path, doc))[0]
+
+    assert chrom.kind is ChromatogramKind.TEMPERATURE
+    assert chrom.measurement_eligibility.status == "not-applicable"
+    assert chrom.measurement_eligibility.eligible is False
+    assert "not a chromatographic detector response" in str(
+        chrom.measurement_eligibility.reason
+    )
 
 
 def test_absorption_chromatogram_retains_absorbance_unit_without_conversion(
@@ -379,9 +438,53 @@ def test_declared_subtype_takes_precedence_over_declared_cv_parent(
 
     assert chrom.kind is ChromatogramKind.ABSORPTION
     assert chrom.chromatogram_type_terms == (
-        ChromatogramTypeTerm(accession=_ACC_ABSORPTION, name="absorption chromatogram"),
         ChromatogramTypeTerm(
-            accession=_ACC_EMR, name="electromagnetic radiation chromatogram"
+            accession=_ACC_ABSORPTION,
+            name="absorption chromatogram",
+            cv_ref="MS",
+        ),
+        ChromatogramTypeTerm(
+            accession=_ACC_EMR,
+            name="electromagnetic radiation chromatogram",
+            cv_ref="MS",
+        ),
+    )
+
+
+def test_declared_parent_before_subtype_is_classified_by_the_subtype(
+    tmp_path: Path,
+) -> None:
+    doc = _document(
+        [
+            _chromatogram(
+                "uv_230",
+                kind_accession=_ACC_ABSORPTION,
+                kind_name="absorption chromatogram",
+                time=[0.0],
+                intensity=[1.0],
+            )
+        ]
+    ).replace(
+        f'<cvParam cvRef="MS" accession="{_ACC_ABSORPTION}" '
+        'name="absorption chromatogram" value=""/>',
+        f'<cvParam cvRef="MS" accession="{_ACC_EMR}" '
+        'name="electromagnetic radiation chromatogram" value=""/>'
+        f'<cvParam cvRef="MS" accession="{_ACC_ABSORPTION}" '
+        'name="absorption chromatogram" value=""/>',
+    )
+    chrom = read_chromatograms(_write(tmp_path, doc))[0]
+
+    assert chrom.kind is ChromatogramKind.ABSORPTION
+    assert chrom.chromatogram_type_terms == (
+        ChromatogramTypeTerm(
+            accession=_ACC_EMR,
+            name="electromagnetic radiation chromatogram",
+            cv_ref="MS",
+        ),
+        ChromatogramTypeTerm(
+            accession=_ACC_ABSORPTION,
+            name="absorption chromatogram",
+            cv_ref="MS",
         ),
     )
 
@@ -407,6 +510,7 @@ def test_declared_accession_drives_classification_and_source_name_is_retained(
         ChromatogramTypeTerm(
             accession=_ACC_ABSORPTION,
             name="source label not in the vocabulary",
+            cv_ref="MS",
         ),
     )
 
@@ -429,6 +533,37 @@ def test_unlisted_chromatogram_type_is_reported_as_other_without_guessing(
 
     assert chrom.kind is ChromatogramKind.OTHER
     assert chrom.chromatogram_type_terms == ()
+
+
+@pytest.mark.parametrize(
+    ("accession", "name"),
+    [
+        ("MS:1001474", "consecutive reaction monitoring chromatogram"),
+        ("MS:4000104", "total ion currents"),
+    ],
+)
+def test_obsolete_and_tabular_terms_are_unlisted_and_not_evaluated(
+    tmp_path: Path, accession: str, name: str
+) -> None:
+    doc = _document(
+        [
+            _chromatogram(
+                "excluded",
+                kind_accession=accession,
+                kind_name=name,
+                time=[0.0],
+                intensity=[1.0],
+            )
+        ]
+    )
+    chrom = read_chromatograms(_write(tmp_path, doc))[0]
+
+    assert chrom.kind is ChromatogramKind.OTHER
+    assert chrom.chromatogram_type_terms == ()
+    eligibility = chrom.measurement_eligibility
+    assert eligibility.status == "not-evaluated"
+    assert eligibility.eligible is False
+    assert "no recognized PSI-MS chromatogram type term" in str(eligibility.reason)
 
 
 def test_conflicting_non_ms_type_terms_are_refused(tmp_path: Path) -> None:

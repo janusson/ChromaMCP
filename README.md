@@ -8,8 +8,8 @@ An MCP server intended to give AI clients chromatographic domain tools for analy
 
 | Capability | Contract |
 | --- | --- |
-| mzML chromatogram ingestion | Inline PSI-MS chromatogram channels — TIC/XIC/BPC/SIM/SRM, non-MS absorption/emission and ancillary types — with explicit units, retained type terms, 32/64-bit float arrays, zlib, one-read source SHA-256; indexedmzML, vendor formats and unimplemented features are refused with a reason |
-| Peak geometry and suitability panel | Explicit linear baseline, three-point parabolic apex with documented fallback, first-crossing widths, cited formulas in `SOURCES.md` and derived fixture bounds in `TOLERANCES.md` |
+| mzML chromatogram ingestion | Inline PSI-MS chromatogram channels — TIC/XIC/BPC/SIM/SRM, non-MS absorption/emission and ancillary types — with explicit units, retained type terms and source `cvRef`, 32/64-bit float arrays, zlib, one-read source SHA-256; ancillary temperature/pressure/flow-rate traces ingest and summarise only; indexedmzML, vendor formats and unimplemented features are refused with a reason |
+| Peak geometry and suitability panel | Explicit linear baseline, three-point parabolic apex with documented fallback, first-crossing widths, cited formulas in `SOURCES.md` and derived fixture bounds in `TOLERANCES.md`; generic peak measurements apply only to channels with `measurement_eligibility.status == "eligible"`, and recognition does not establish detector linearity, quantitation, unit validity, blank/void-time validity or method suitability |
 | Criteria contract | Strict YAML parsing for laboratory-supplied limits; no default acceptance limits |
 | Bounded sequence evaluation | Explicit injections, peak windows, replicate statistics and pass/flag/not-evaluated verdicts with provenance (`docs/sequence-evaluation.md`) |
 | Bounded longitudinal QC | Explicit reference period, individuals/moving-range historical limits, 8-point WECO run rule, retrospective OLS drift slope, separate method acceptance, explicit missing/condition/unit handling (`docs/longitudinal-qc.md`) |

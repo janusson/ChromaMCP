@@ -46,28 +46,29 @@ The reader classifies a channel from the explicit PSI-MS `chromatogram type`
 transcribed from the PSI-MS controlled vocabulary version 4.2.12 identified
 above (bytes SHA-256 `b3edca8427e684766ace537ee51851fce51ae5993774b97615527271ada99486`).
 
-| Accession | CV term | CV definition | Reader `kind` |
-|---|---|---|---|
-| `MS:1000235` | total ion current chromatogram | Representation of the total ion current detected in each of a series of mass spectra versus time. | `tic` |
-| `MS:1000627` | selected ion current chromatogram | Representation of an array of the measurements of a specific single ion current versus time. | `xic` |
-| `MS:1000628` | basepeak chromatogram | Representation of an array of the most intense peaks versus time. | `bpc` |
-| `MS:1000810` | ion current chromatogram | Representation of the current of ions versus time. | `ion_current` |
-| `MS:1001472` | selected ion monitoring chromatogram | Representation of an array of the measurements of a selectively monitored ion versus time. | `sim` |
-| `MS:1001473` | selected reaction monitoring chromatogram | Representation of an array of the measurements of a selectively monitored reaction versus time. | `srm` |
-| `MS:4000025` | precursor ion current chromatogram | Representation of the ion current assigned to detected precursors in the series of all MS1 spectra versus time. | `precursor_ion_current` |
-| `MS:1000811` | electromagnetic radiation chromatogram | Representation of electromagnetic properties versus time. | `electromagnetic_radiation` |
-| `MS:1000812` | absorption chromatogram | Representation of light absorbed by the sample versus time. | `absorption` |
-| `MS:1000813` | emission chromatogram | Representation of light emitted by the sample versus time. | `emission` |
-| `MS:1002715` | temperature chromatogram | Representation of temperature versus time. | `temperature` |
-| `MS:1003019` | pressure chromatogram | Representation of chromatographic pressure versus time. | `pressure` |
-| `MS:1003020` | flow rate chromatogram | Representation of the chromatographic flow rate versus time. | `flow_rate` |
+| Accession | CV term | CV definition | Reader `kind` | Peak-measurement eligibility |
+|---|---|---|---|---|
+| `MS:1000235` | total ion current chromatogram | Representation of the total ion current detected in each of a series of mass spectra versus time. | `tic` | `eligible` |
+| `MS:1000627` | selected ion current chromatogram | Representation of an array of the measurements of a specific single ion current versus time. | `xic` | `eligible` |
+| `MS:1000628` | basepeak chromatogram | Representation of an array of the most intense peaks versus time. | `bpc` | `eligible` |
+| `MS:1000810` | ion current chromatogram | Representation of the current of ions versus time. | `ion_current` | `eligible` |
+| `MS:1001472` | selected ion monitoring chromatogram | Representation of an array of the measurements of a selectively monitored ion versus time. | `sim` | `eligible` |
+| `MS:1001473` | selected reaction monitoring chromatogram | Representation of an array of the measurements of a selectively monitored reaction versus time. | `srm` | `eligible` |
+| `MS:4000025` | precursor ion current chromatogram | Representation of the ion current assigned to detected precursors in the series of all MS1 spectra versus time. | `precursor_ion_current` | `eligible` |
+| `MS:1000811` | electromagnetic radiation chromatogram | Representation of electromagnetic properties versus time. | `electromagnetic_radiation` | `eligible` |
+| `MS:1000812` | absorption chromatogram | Representation of light absorbed by the sample versus time. | `absorption` | `eligible` |
+| `MS:1000813` | emission chromatogram | Representation of light emitted by the sample versus time. | `emission` | `eligible` |
+| `MS:1002715` | temperature chromatogram | Representation of temperature versus time. | `temperature` | `not-applicable` |
+| `MS:1003019` | pressure chromatogram | Representation of chromatographic pressure versus time. | `pressure` | `not-applicable` |
+| `MS:1003020` | flow rate chromatogram | Representation of the chromatographic flow rate versus time. | `flow_rate` | `not-applicable` |
 
 The vocabulary places `MS:1000235`, `MS:1000627`, `MS:1000628`, `MS:1001472`,
 `MS:1001473` and `MS:4000025` under `MS:1000810`, and `MS:1000812` and
 `MS:1000813` under `MS:1000811`; the remaining recognized terms are direct
 `MS:1000626` children. `MS:4000104` (total ion currents) is a tabular
 representation rather than a time-and-intensity chromatogram and is not
-classified as one.
+classified as one; `MS:1001474` (consecutive reaction monitoring chromatogram)
+is obsolete and is not classified either.
 A declared subtype therefore takes precedence over its declared parent, while
 declared sibling or unrelated type terms are refused as conflicting rather
 than resolved by preference. Classification uses the declared accession; the
@@ -75,9 +76,37 @@ declared `name` is retained verbatim without validating it. A channel with no
 recognized type term is reported as `other` without name-based inference; an
 unlisted type term is not retained because the reader does not ship the full CV
 hierarchy. The recognized terms are preserved in order as
-`chromatogram_type_terms` (accession and source name) on each channel.
-Recognizing a type term does not infer detector, wavelength, polarity, isolation
-or transition semantics, and does not convert or infer an intensity unit.
+`chromatogram_type_terms` (accession, source name and source `cvRef`) on each
+channel. Recognizing a type term does not infer detector, wavelength, polarity,
+isolation or transition semantics, and does not convert or infer an intensity
+unit.
+
+### Measurement eligibility by channel kind
+
+Recognizing a type term is not a claim that every chromatographic measurement
+or suitability calculation is scientifically applicable to the channel. The
+reader therefore attaches a separate `measurement_eligibility` status to every
+channel:
+
+- **`eligible`** (ion current and electromagnetic radiation kinds): generic
+  peak geometry and the registered signal descriptors may be requested. This
+  covers only the signal measurements themselves; it does not establish
+  detector linearity, quantitative response, intensity-unit validity, blank or
+  noise validity, peak identity, void time or laboratory method suitability.
+- **`not-applicable`** (temperature, pressure and flow rate): recognized
+  ancillary system traces are ingested and summarised, but are not
+  chromatographic detector responses. `integrate_peaks` refuses them and
+  sequence/trend workflows report their peak measurements as `not-evaluated`
+  with the reason.
+- **`not-evaluated`** (`other`, including missing or unlisted type terms):
+  applicability cannot be established without a recognized chromatographic
+  type term. The channel is ingested and summarised, but peak integration is
+  refused and sequence/trend measurements are `not-evaluated`.
+
+The eligibility object includes the limited scope string and is preserved in
+MCP channel metadata, peak integration evidence and sequence/trend provenance.
+Callers still supply explicit peak windows, baselines, blank regions, void
+time, units and laboratory criteria; eligibility does not invent any of them.
 
 The reader does not resolve `referenceableParamGroupRef`; chromatogram content
 using those references is refused with a request to re-export parameters inline.
@@ -125,4 +154,7 @@ reader does not retain an intensity-unit declaration; it is never inferred from
 the chromatogram kind. The channel records `origin=reconstructed_from_spectra`,
 the actual MSMCP backend version and the extraction parameters so a stored
 channel and a reconstructed channel are never interchangeable without that
-label.
+label. Reconstructed TIC/BPC/XIC channels have no source-declared
+`chromatogram_type_terms` (the assignment comes from spectrum extraction, not
+mzML XML) and are `eligible` for generic peak measurements under the same
+limited scope as stored ion-current channels.

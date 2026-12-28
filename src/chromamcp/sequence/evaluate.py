@@ -116,6 +116,22 @@ def _metric_dict(result: MetricResult) -> dict[str, Any]:
     }
 
 
+def _chromatogram_metadata(chromatogram: Chromatogram) -> dict[str, Any]:
+    return {
+        "id": chromatogram.id,
+        "kind": chromatogram.kind.value,
+        "chromatogram_type_terms": [
+            {
+                "accession": term.accession,
+                "name": term.name,
+                "cv_ref": term.cv_ref,
+            }
+            for term in chromatogram.chromatogram_type_terms
+        ],
+        "measurement_eligibility": chromatogram.measurement_eligibility.as_dict(),
+    }
+
+
 def _verdict(observed: float, criterion: Criterion) -> str:
     if criterion.operator == ">=":
         passed = observed >= criterion.value
@@ -198,6 +214,7 @@ def _measure_peak(
         "roles": list(injection.roles),
         "peak": window.name,
         "required": window.required,
+        "chromatogram": _chromatogram_metadata(chromatogram),
         "window": {
             "left_index": left,
             "right_index": right,
@@ -405,6 +422,7 @@ def _load_injections(
             "order": injection.order,
             "source": source_record,
             "chromatogram_id": injection.chromatogram,
+            "chromatogram": None,
             "replicate_group": injection.replicate_group,
             "roles": list(injection.roles),
             "void_time_min": injection.void_time_min,
@@ -439,6 +457,7 @@ def _load_injections(
                     "roles": list(injection.roles),
                     "peak": window.name,
                     "required": window.required,
+                    "chromatogram": None,
                     "window": {
                         "left_index": window.left_index,
                         "right_index": window.right_index,
@@ -483,6 +502,7 @@ def _load_injections(
                     "roles": list(injection.roles),
                     "peak": window.name,
                     "required": window.required,
+                    "chromatogram": None,
                     "window": {
                         "left_index": window.left_index,
                         "right_index": window.right_index,
@@ -520,6 +540,7 @@ def _load_injections(
                     "roles": list(injection.roles),
                     "peak": window.name,
                     "required": window.required,
+                    "chromatogram": None,
                     "window": {
                         "left_index": window.left_index,
                         "right_index": window.right_index,
@@ -542,6 +563,60 @@ def _load_injections(
             records[injection.identity] = injection_row
             continue
         chromatogram = matches[0]
+        channel_metadata = _chromatogram_metadata(chromatogram)
+        injection_row["chromatogram"] = channel_metadata
+        eligibility = chromatogram.measurement_eligibility
+        if not eligibility.eligible:
+            reason = (
+                f"chromatogram '{chromatogram.id}' ({chromatogram.kind.value}) is "
+                f"{eligibility.status} for chromatographic peak measurements: "
+                f"{eligibility.reason}"
+            )
+            for window in injection.peak_windows:
+                row = {
+                    "injection_id": injection.identity,
+                    "acquisition_order": injection.order,
+                    "replicate_group": injection.replicate_group,
+                    "roles": list(injection.roles),
+                    "peak": window.name,
+                    "required": window.required,
+                    "chromatogram": channel_metadata,
+                    "window": {
+                        "left_index": window.left_index,
+                        "right_index": window.right_index,
+                        "t_left_min": float(chromatogram.time[window.left_index])
+                        if 0 <= window.left_index < chromatogram.n_points
+                        else None,
+                        "t_right_min": float(chromatogram.time[window.right_index])
+                        if 0 <= window.right_index < chromatogram.n_points
+                        else None,
+                    },
+                    "source": source_record,
+                    "baseline_rule": BaselineRule.LINEAR.value,
+                    "blank_window": None
+                    if injection.blank_window is None
+                    else {
+                        "left_index": injection.blank_window[0],
+                        "right_index": injection.blank_window[1],
+                    },
+                    "status": _VERDICT_NOT_EVALUATED,
+                    "reason": reason,
+                    "measurements": {},
+                    "measurement_errors": {},
+                }
+                injection_row["peaks"][window.name] = row
+                if window.required:
+                    injection_row["required_missing"].append(window.name)
+                else:
+                    injection_row["optional_missing"].append(window.name)
+            if injection_row["required_missing"]:
+                injection_row["status"] = "incomplete"
+                injection_row["reason"] = (
+                    "required peak measurement(s) were not evaluated: "
+                    f"{injection_row['required_missing']} ({reason})."
+                )
+            records[injection.identity] = injection_row
+            continue
         for window in injection.peak_windows:
             row = _measure_peak(injection, chromatogram, window, snapshot)
             injection_row["peaks"][window.name] = row
@@ -615,6 +690,7 @@ def _evaluate_criterion_injections(
         return {
             "injection": _role_provenance(injection),
             "source": record["source"],
+            "chromatogram": record.get("chromatogram"),
             "peak_windows": record["peak_windows"],
         }
 
@@ -943,6 +1019,9 @@ def _replicate_statistics(
                         "id": injection.identity,
                         "order": injection.order,
                         "source": injection_records[injection.identity]["source"],
+                        "chromatogram": injection_records[injection.identity].get(
+                            "chromatogram"
+                        ),
                     }
                     for injection in group_injections
                 ],

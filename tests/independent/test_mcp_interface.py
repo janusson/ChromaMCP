@@ -26,6 +26,7 @@ from chromamcp.security import ENV_ALLOWED_ROOT
 from tests.independent import reference as ref
 from tests.test_io_mzml import (
     _ACC_ABSORPTION,
+    _ACC_TEMPERATURE,
     _ACC_TIC,
     _chromatogram,
     _document,
@@ -384,8 +385,10 @@ def test_non_ms_absorption_chromatogram_workflow_uses_retained_type_and_units(
             {
                 "accession": _ACC_ABSORPTION,
                 "name": "absorption chromatogram",
+                "cv_ref": "MS",
             }
         ]
+        assert loaded["channels"][0]["measurement_eligibility"]["status"] == "eligible"
         axes = loaded["channels"][0]["axes"]
         assert axes["intensity"]["unit"] == "absorbance unit"
         assert axes["intensity"]["source_unit"]["accession"] == "UO:0000269"
@@ -431,6 +434,55 @@ def test_non_ms_absorption_chromatogram_workflow_uses_retained_type_and_units(
     assert abs(row["measurements"]["area"]["value"] - expected_area) <= gamma_bound
     metrics = {metric["metric_id"] for metric in panel["metrics"]}
     assert {"plate_number", "symmetry_factor", "peak_height", "peak_area"} <= metrics
+    assert panel["chromatogram_kind"] == "absorption"
+    assert panel["measurement_eligibility"]["status"] == "eligible"
+
+
+def test_ancillary_temperature_channel_is_not_a_chromatographic_peak_workflow(
+    tmp_path: Path,
+) -> None:
+    time = [0.0, 0.5, 1.0]
+    intensity = [40.0, 42.0, 41.0]
+    document = _document(
+        [
+            _chromatogram(
+                "oven",
+                kind_accession=_ACC_TEMPERATURE,
+                kind_name="temperature chromatogram",
+                time=time,
+                intensity=intensity,
+            )
+        ]
+    )
+    path = _write(tmp_path, document, "temperature.mzML")
+
+    with _server(tmp_path) as server:
+        loaded = _payload(server.call("load_chromatogram", {"path": str(path)}))
+        channel = loaded["channels"][0]
+        assert channel["kind"] == "temperature"
+        assert channel["measurement_eligibility"]["status"] == "not-applicable"
+
+        summary = _payload(
+            server.call(
+                "summarise_chromatogram",
+                {"reference": str(loaded["reference"])},
+            )
+        )
+        assert summary["n_channels"] == 1
+        assert summary["n_points_total"] == 3
+
+        refused = server.call(
+            "integrate_peaks",
+            {
+                "reference": str(loaded["reference"]),
+                "channel": 0,
+                "windows": [[0, 2]],
+            },
+        )
+        assert refused["isError"] is True
+        reason = _text(refused)
+        assert "not-applicable" in reason
+        assert "not a chromatographic detector response" in reason
 
 
 def test_two_peak_panel_resolution_selectivity_and_handle_refusal(

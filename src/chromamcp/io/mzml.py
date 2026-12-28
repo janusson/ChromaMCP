@@ -43,9 +43,18 @@ rather than guessing:
   (``MS:1003019``) or flow rate (``MS:1003020``); anything else is
   :attr:`ChromatogramKind.OTHER`.  A declared subtype takes precedence over its
   declared CV parent; unrelated recognized type terms are refused as
-  conflicting.  The recognized type terms are retained verbatim in
-  ``chromatogram_type_terms``.  Size, detector and intensity-unit semantics are
-  not inferred from the type term.
+  conflicting.  The recognized type terms (accession, source name and CV
+  reference) are retained verbatim in ``chromatogram_type_terms``.  Size,
+  detector and intensity-unit semantics are not inferred from the type term.
+- *Measurement eligibility.*  Ion-current and electromagnetic-radiation kinds
+  are eligible for generic chromatographic peak measurements because their
+  definitions describe a detector signal versus time.  Temperature, pressure
+  and flow-rate kinds are recognized ancillary system traces and are reported
+  as not applicable for peak integration and suitability calculations;
+  unlisted type terms remain :attr:`ChromatogramKind.OTHER` with applicability
+  not evaluated.  Eligibility does not establish detector linearity,
+  quantitative response, unit validity, blank validity, peak identity, void
+  time or method suitability.
 - *Source identity.*  The file is read **once**, into memory, and the bytes are
   parsed from that buffer.  The SHA-256 the reader reports and the chromatograms
   it returns therefore describe the same bytes by construction — they cannot
@@ -94,7 +103,9 @@ __all__ = [
     "Chromatogram",
     "ChromatogramKind",
     "ChromatogramTypeTerm",
+    "MeasurementEligibility",
     "SourceSnapshot",
+    "chromatogram_measurement_eligibility",
     "read_chromatograms",
     "read_chromatograms_with_source",
     "read_source_bytes",
@@ -206,12 +217,107 @@ _CHROMATOGRAM_PARENT: dict[ChromatogramKind, ChromatogramKind] = {
 }
 
 
+MEASUREMENT_ELIGIBLE = "eligible"
+MEASUREMENT_NOT_APPLICABLE = "not-applicable"
+MEASUREMENT_NOT_EVALUATED = "not-evaluated"
+_MEASUREMENT_SCOPE = (
+    "generic chromatographic signal descriptors only; not detector linearity, "
+    "quantitative response, unit validity, blank validity, peak identity, "
+    "void time or method suitability"
+)
+_CHROMATOGRAPHIC_DETECTOR_KINDS = frozenset(
+    {
+        ChromatogramKind.TIC,
+        ChromatogramKind.XIC,
+        ChromatogramKind.BPC,
+        ChromatogramKind.ION_CURRENT,
+        ChromatogramKind.SIM,
+        ChromatogramKind.SRM,
+        ChromatogramKind.PRECURSOR_ION_CURRENT,
+        ChromatogramKind.ELECTROMAGNETIC_RADIATION,
+        ChromatogramKind.ABSORPTION,
+        ChromatogramKind.EMISSION,
+    }
+)
+_ANCILLARY_KINDS = frozenset(
+    {
+        ChromatogramKind.TEMPERATURE,
+        ChromatogramKind.PRESSURE,
+        ChromatogramKind.FLOW_RATE,
+    }
+)
+
+
 @dataclass(frozen=True, slots=True)
 class ChromatogramTypeTerm:
     """One recognized chromatogram type CV term as declared in the source XML."""
 
     accession: str
     name: str | None
+    cv_ref: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class MeasurementEligibility:
+    """Whether generic chromatographic peak measurements may be requested.
+
+    ``eligible`` applies only to recognized chromatographic detector response
+    channels.  It does not assert that the signal is linear, quantitative, in a
+    valid unit, or suitable for a laboratory method; those remain caller
+    evidence and ``not-evaluated`` for applicability.
+
+    ``not-applicable`` applies to recognized ancillary system traces (for
+    example temperature, pressure or flow rate), which are ingested and
+    summarised but are not chromatographic detector peaks.  ``not-evaluated``
+    applies to unlisted or missing type terms whose semantics are unknown.
+    """
+
+    status: str
+    reason: str | None
+
+    @property
+    def eligible(self) -> bool:
+        """True only when generic chromatographic peak measurements apply."""
+        return self.status == MEASUREMENT_ELIGIBLE
+
+    @property
+    def scope(self) -> str:
+        """The limited meaning of an eligible status."""
+        return _MEASUREMENT_SCOPE
+
+    def as_dict(self) -> dict[str, str | None]:
+        """Serialisable form used in channel metadata and provenance."""
+        return {
+            "status": self.status,
+            "reason": self.reason,
+            "scope": self.scope,
+        }
+
+
+def chromatogram_measurement_eligibility(
+    kind: ChromatogramKind,
+) -> MeasurementEligibility:
+    """Return the peak-measurement eligibility for a channel kind.
+
+    Fail-closed: only the explicitly listed chromatographic detector kinds are
+    eligible; ancillary system traces are not applicable and any other or
+    unclassified kind is not evaluated.
+    """
+    if kind in _CHROMATOGRAPHIC_DETECTOR_KINDS:
+        return MeasurementEligibility(MEASUREMENT_ELIGIBLE, None)
+    if kind in _ANCILLARY_KINDS:
+        return MeasurementEligibility(
+            MEASUREMENT_NOT_APPLICABLE,
+            f"kind {kind.value!r} is a recognized ancillary system trace, not a "
+            "chromatographic detector response; peak integration and suitability "
+            "calculations are not applicable.",
+        )
+    return MeasurementEligibility(
+        MEASUREMENT_NOT_EVALUATED,
+        "no recognized PSI-MS chromatogram type term is declared; applicability "
+        "of chromatographic peak integration and suitability calculations is "
+        "not-evaluated.",
+    )
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -263,6 +369,11 @@ class Chromatogram:
         """Number of (time, intensity) points in the chromatogram."""
         return int(self.time.size)
 
+    @property
+    def measurement_eligibility(self) -> MeasurementEligibility:
+        """Whether generic chromatographic peak measurements apply to this kind."""
+        return chromatogram_measurement_eligibility(self.kind)
+
 
 # ---------------------------------------------------------------------------
 # Public reader API
@@ -292,6 +403,9 @@ def reader_scope() -> dict[str, object]:
             "selected ion m/z",
             "time and intensity arrays using 32-bit or 64-bit floats, uncompressed or zlib",
             "explicit second or minute time units, normalized to minutes",
+            "measurement eligibility: detector channels eligible; ancillary "
+            "temperature/pressure/flow-rate traces not-applicable; unlisted "
+            "type terms not-evaluated",
         ],
         "omissions": [
             "spectrumList and spectra",
@@ -560,6 +674,7 @@ def _declared_type_terms(elem: ET.Element) -> tuple[ChromatogramTypeTerm, ...]:
                 ChromatogramTypeTerm(
                     accession=accession,
                     name=child.get("name"),
+                    cv_ref=child.get("cvRef"),
                 )
             )
     return tuple(terms)

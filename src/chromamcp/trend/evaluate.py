@@ -355,6 +355,7 @@ def _extract_point(
             "injection_id": injection["id"],
             "acquisition_order": injection["order"],
             "source": injection.get("source"),
+            "chromatogram": injection.get("chromatogram"),
             "peaks": {
                 first_name: {
                     "window": first_row.get("window"),
@@ -435,6 +436,7 @@ def _extract_point(
         "injection_id": injection["id"],
         "acquisition_order": injection["order"],
         "source": injection.get("source"),
+        "chromatogram": injection.get("chromatogram"),
         "peak": series.peak,
         "window": row.get("window"),
         "blank_window": row.get("blank_window"),
