@@ -706,6 +706,34 @@ def test_arrays_are_read_only(tmp_path: Path) -> None:
         chrom.intensity[0] = 99.0
 
 
+def test_spectrum_list_is_pruned_while_chromatograms_are_read(
+    tmp_path: Path,
+) -> None:
+    doc = _tic_document([0.0, 1.0], [4.0, 5.0]).replace(
+        "<chromatogramList",
+        '<spectrumList count="1"><spectrum id="scan=1" index="0" '
+        'defaultArrayLength="0"/></spectrumList><chromatogramList',
+        1,
+    )
+
+    root = mzml._parse_root_bytes(
+        doc.encode("utf-8"), label="synthetic.mzML", gzipped=False
+    )
+    run = next(child for child in root if mzml._local(child.tag) == "run")
+    spectrum_list = next(
+        child for child in run if mzml._local(child.tag) == "spectrumList"
+    )
+    assert list(spectrum_list) == []
+
+    plain = read_tic(_write(tmp_path, doc))
+    np.testing.assert_array_equal(plain.intensity, [4.0, 5.0])
+
+    gz_path = tmp_path / "with-spectra.mzML.gz"
+    gz_path.write_bytes(gzip.compress(doc.encode("utf-8")))
+    compressed = read_tic(gz_path)
+    np.testing.assert_array_equal(compressed.intensity, [4.0, 5.0])
+
+
 # --- refusal: vendor formats and other extensions ---------------------------
 @pytest.mark.parametrize("suffix", [".raw", ".d", ".lcd", ".wiff"])
 def test_vendor_formats_are_refused_with_conversion_guidance(

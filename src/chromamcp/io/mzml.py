@@ -77,6 +77,7 @@ import base64
 import binascii
 import gzip
 import hashlib
+import io
 import re
 import xml.etree.ElementTree as ET
 import zlib
@@ -938,20 +939,45 @@ def _parse_chromatogram(elem: ET.Element) -> Chromatogram:
 # Document parsing
 # ---------------------------------------------------------------------------
 def _parse_root_bytes(data: bytes, *, label: str, gzipped: bool) -> ET.Element:
-    """Parse the document root from a buffer that has already been read."""
+    """Parse the document root from a buffer that has already been read.
+
+    The parse is streaming, and each completed child of a ``spectrumList`` is
+    removed and cleared immediately.  This reader never returns spectra, so a
+    large spectrum list is consumed for well-formedness without being retained;
+    chromatogram elements remain available to ``_parse_chromatograms``.
+    """
+    stream: io.BytesIO | gzip.GzipFile = (
+        gzip.GzipFile(fileobj=io.BytesIO(data), mode="rb")
+        if gzipped
+        else io.BytesIO(data)
+    )
+    root: ET.Element | None = None
+    stack: list[tuple[str, ET.Element]] = []
     try:
-        payload = gzip.decompress(data) if gzipped else data
+        with stream:
+            for event, elem in ET.iterparse(stream, events=("start", "end")):
+                if event == "start":
+                    if root is None:
+                        root = elem
+                    stack.append((_local(elem.tag), elem))
+                    continue
+                stack.pop()
+                if stack and stack[-1][0] == "spectrumList":
+                    stack[-1][1].remove(elem)
+                    elem.clear()
     except (gzip.BadGzipFile, EOFError, zlib.error) as exc:
         raise MalformedFileError(
             f"'{label}' is named .gz but is not a valid gzip stream."
         ) from exc
-    try:
-        root = ET.fromstring(payload)
     except ET.ParseError as exc:
         raise MalformedFileError(
             f"'{label}' is not well-formed XML and cannot be read as mzML."
         ) from exc
 
+    if root is None:
+        raise MalformedFileError(
+            f"'{label}' is not well-formed XML and cannot be read as mzML."
+        )
     if _local(root.tag) == "indexedmzML":
         raise UnsupportedFormatError(
             f"'{label}' uses the indexedmzML wrapper and index, which this reader "
