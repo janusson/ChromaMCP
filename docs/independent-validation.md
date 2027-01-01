@@ -218,6 +218,194 @@ scripts were ad hoc release tooling and are not committed.
   covers completed `spectrumList` children being discarded while chromatogram
   channels and source-buffer identity are preserved.
 
+## Maintenance-ready closeout receipt for `0a7ecf3` (2027-01-01)
+
+- **Candidate**: `main` at
+  `0a7ecf39d5d9bced4442e01e01d8e7937697187f` (PR #14 merge), clean working
+  tree. Hosted CI run `53199010371` passed for this exact SHA (format, lint,
+  mypy, basedpyright, tests). The local `make check` receipt recorded above at
+  `36c8dd3` (`447 passed in 31.41s`) has a byte-identical `src/` and `tests/`
+  tree to the candidate; `36c8dd3..0a7ecf3` changes only `README.md` and
+  `docs/`. The response bound, streaming `spectrumList` pruning, fail-closed
+  measurement eligibility/refusal and downstream provenance metadata are
+  integrated in the candidate.
+- **Built artifacts from `git archive HEAD`**: `uv build --out-dir` built
+  `chromamcp-0.0.1-py3-none-any.whl` (SHA-256
+  `f87fc65de14e5efd7d21e936cb2e8b7bf6f24fc4821be204eb3f36f1c7c7eafb`) and
+  `chromamcp-0.0.1.tar.gz` (SHA-256
+  `b42582b4e1b30a513858bfd315f2581f67723f0b5039812c7f790f7d529045d4`). The
+  wheel carries `chromamcp/py.typed`, `LICENSE`, 32 entries and no tests.
+- **Isolated install**: fresh Python 3.13.18 venv installed the wheel and
+  imported `chromamcp 0.0.1` from `site-packages` with resolved `mcp==2.4.1`,
+  `numpy==2.6.0` and `pyyaml==6.0.5`.
+- **Stdio workflow**: over real newline-delimited stdio JSON-RPC all seven tools
+  and their required input-schema properties were present. A synthetic TIC
+  workflow returned measured height `10.0` and area `10.0` with formula ids and
+  channel eligibility/provenance, suitability metrics with
+  `verdict: not-evaluated` and `applied_bound: null`, replicate `%RSD`
+  `3.0348183410303564` matching the independent expression at relative
+  `<= 1e-12`, sequence criteria `pass` with criteria SHA-256 provenance, and a
+  trend series with reference mean `10.05`, sigma `0.08865248226950324`
+  (`0.1 / 1.128`), observation-4 OLS slope `0.040000000000000216` matching
+  `0.04` within `1e-10`, `in-control` status and recorded statistical
+  limitations. Two separate server processes returned byte-identical canonical
+  evidence for load, summary, integration and suitability after removing the
+  sibling `event` field.
+- **Response bound and streaming**: on a 205-character synthetic path the
+  100k-point `load_chromatogram` response text measured 2821 characters
+  (`< 4000`). Parsing an installed-wheel fixture with a two-child
+  `spectrumList` left zero spectrum children on the parsed root and preserved
+  the chromatogram intensity `[4.0, 5.0]`.
+- **Eligibility and refusals**: pressure loaded/summarised as `not-applicable`
+  and peak integration was refused with the ancillary-trace reason; unlisted
+  channel loaded/summarised as `not-evaluated` and integration was refused; a
+  vendor `.raw` file was refused with conversion guidance; a path outside
+  `CHROMAMCP_ALLOWED_ROOT`, an out-of-range channel, a missing trend file and a
+  released handle all returned explicit errors.
+- **Method and limits**: the workflow fixtures were synthetic and the check
+  script (SHA-256
+  `b1d9ca36adce7d934869444d233311e584f687881bba3480248cbd604d195b93`) is ad
+  hoc tooling outside `make check`; receipt JSON SHA-256 was
+  `0ab89a4068bea73f87e54955fc32f9cea308cc8b521687601ddb8e89e3ce4def`. The
+  isolated wheel install resolved newer dependency versions than `uv.lock`
+  (`mcp 2.3.0`, `numpy 2.5.4`, `pyyaml 6.0.3`). The full gate was not rerun
+  locally against `0a7ecf3`, the external experimental qualification was not
+  rerun, no MSMCP adapter environment was recreated, no GUI client was
+  exercised, and no regulated or method-performance qualification is claimed.
+
+## Response-budget fix receipt for `5e5b766` (2027-01-01)
+
+- **Baseline**: `main` at `14b49a8` had successful hosted CI run
+  `53193116595`; the checkout's `main` had fast-forwarded to PR #14 merge
+  `0a7ecf39d5d9bced4442e01e01d8e7937697187f`, which contains `14b49a8`.
+  Baseline reproduction used a 200-character nested Unicode synthetic path
+  (`projects/2027/01-月/study-稳定性-批次-αβγ/仪器-01/数据/reports/…`), five
+  100-point channels with Unicode ids, type-term names and intensity unit, over
+  the real stdio JSON-RPC client: `load_chromatogram` content text measured
+  11,299 characters and the raw wire frame 19,807 characters;
+  `summarise_chromatogram` measured 11,209 characters text and 19,615
+  characters raw frame. The earlier PR #14 change only bounded the single-channel
+  100k-point response.
+- **Candidate**: `5e5b766ed25c15e5d3c78676652b058825ba10bb` on the existing
+  `docs/closeout-0a7ecf3-receipt` worktree branch (no new branch, merge, tag,
+  push or hosted dispatch). Responses are now one compact UTF-8 JSON text
+  block in a `CallToolResult`; the SDK no longer pretty-prints `content` or
+  duplicates it in `structuredContent`. Repeated axis units are published once
+  in `provenance.axes` (`time` and `intensity` catalogs) with per-channel
+  `axes` indices and source `range`; `backend`, top-level `reconstruction` and
+  `measurement_scope` apply to every channel; channel `origin`, type terms and
+  eligibility status/reason remain per channel. `reader_scope` wording was
+  shortened with every caveat and required omission term preserved; scientific
+  metrics, eligibility rules, refusals and resource limits are unchanged.
+- **Measured after fix (same fixture)**: `load_chromatogram` content text 3,374
+  characters and raw wire frame 3,854 characters; `summarise_chromatogram`
+  content text 3,423 characters and raw frame 3,907 characters. A variant with
+  five distinct source time ranges measured 3,399/3,879 (load) and
+  3,461/3,945 (summary). Content text and raw frames are exact compact JSON
+  serializations of one text block with no `structuredContent`.
+- **Regression tests**: `tests/test_server.py::test_long_unicode_multichannel_wire_payload_stays_within_the_response_budget`
+  drives the real stdio server, asserts exact compact serialization of content
+  and frame for both load and summary, asserts the absence of
+  `structuredContent`, verifies source SHA/path, Unicode type terms, shared axis
+  resolution, and both text and raw-frame bounds `< 4000`. The existing
+  100k-point single-channel bound test remains unchanged.
+- **Gate**: `make check` at `5e5b766` (macOS, Python 3.13.12, pytest 9.1.1):
+  Ruff format 85 files already formatted; Ruff check all checks passed; mypy
+  58 source files success; basedpyright 0 errors/warnings/notes; pytest
+  `448 passed in 36.99s`.
+- **Limitations and not run**: reconstructed spectrum-derived responses remain
+  larger than 4,000 characters (measured 4,498 text / 5,008 raw on the synthetic
+  MSMCP fixture) because the reconstruction acquisition/completeness/warnings
+  block dominates; that was not the reproduced stored multi-channel defect and
+  no adapter provenance was removed to force that mode under the bound. The
+  isolated wheel build/install and external experimental qualification were not
+  rerun; no hosted CI was dispatched.
+
+## Reconstructed response-budget fix receipt for `f2271a8` (2027-01-01)
+
+- **Baseline**: reconstructed synthetic `.mzML` fixture with three channels
+  (TIC, BPC, targeted XIC), Unicode metadata and a 254-character nested Unicode
+  source path, driven over the real stdio JSON-RPC client. At `f8a03a0`,
+  `load_chromatogram` content text measured 4,647 characters and the raw wire
+  frame 5,157 characters; `summarise_chromatogram` measured 4,537 characters
+  text and 5,035 characters raw frame. (The earlier receipt's 4,498/5,008 was
+  the same fixture on a shorter temporary path.) The prior `5e5b766` change
+  compacted stored responses but left this reconstructed response over the
+  4,000-character budget.
+- **Candidate**: `f2271a87fa6a160ee89eb68ad21308bf704b2f51` on the existing
+  `docs/closeout-0a7ecf3-receipt` worktree branch, with no new branch, merge,
+  tag, push or hosted dispatch. Reconstructed responses keep source SHA-256,
+  source path, backend name/version, extraction parameters, acquisition
+  histograms, completeness limits, missing observations, adapter warnings,
+  `mzml_container`, source time-unit and intensity-unit metadata,
+  channel origins, eligibility and refusal semantics. Only repeated metadata
+  is compacted: the duplicate `backend` in the reconstruction block is dropped
+  in favour of the top-level `backend`; extraction fields already published in
+  `provenance.axes` (`source_time_unit_accession`, `source_time_unit_name`,
+  `time_conversion_factor_to_min`, `intensity_units`), `completeness`
+  (`max_spectra`, `resource_limit_counts`) or `mzml_container` are recorded
+  once; `retention_time_units` is omitted because coverage keys already carry
+  `_min`; selected acquisition counters are omitted only when equal to their
+  full counts; `selected_ms_level` and `spectrum_counts_by_ms_level` are
+  omitted only when equal to or derivable from the recorded extraction
+  `ms_level` and `scanned_spectra`; `reader_scope` and `measurement_scope`
+  wording is condensed with every caveat and required omission term retained;
+  `provenance.operation` records the tool identity while reconstruction
+  parameters remain once in the top-level `reconstruction` block. Scientific
+  metrics, eligibility rules, refusals and resource limits are unchanged.
+- **Measured after fix (same fixture)**: on the 254-character path,
+  `load_chromatogram` content text measured 3,418 characters and raw wire frame
+  3,836 characters; `summarise_chromatogram` measured 3,464 characters text and
+  3,886 characters raw frame. On a 201-character path the same fixture measured
+  3,365/3,783 (load) and 3,411/3,833 (summary). Content text and raw frames
+  remain exact compact JSON serializations of one text block with no
+  `structuredContent`.
+- **Regression tests**:
+  `tests/test_interop_msmcp.py::test_reconstructed_multichannel_wire_payload_stays_within_the_response_budget`
+  drives the real stdio server on the long Unicode path, asserts exact compact
+  content and raw-frame serialization, absence of `structuredContent`, both
+  text and raw-frame bounds `< 4000`, source SHA/path, three reconstructed
+  channels, axis-unit resolution, reconstruction provenance and summary
+  equality. `tests/test_interop_msmcp.py::test_compact_reconstruction_keeps_non_derivable_acquisition_fields`
+  asserts that non-derivable ms-level histograms and differing selected levels
+  remain recorded. The existing stored multi-channel and 100k-point bound tests
+  remain unchanged.
+- **Gate**: `make check` at `f2271a8` (macOS, Python 3.13.12, pytest 9.1.1):
+  Ruff format 85 files already formatted; Ruff check all checks passed; mypy
+  58 source files success; basedpyright 0 errors/warnings/notes; pytest
+  `450 passed in 24.21s`.
+- **Limitations and not run**: these are synthetic fixtures; the bound was
+  checked on the named 201- and 254-character paths, and a longer resolved
+  source path still adds its own length to the payload. The isolated wheel
+  build/install, external experimental qualification and GUI clients were not
+  rerun; no hosted CI was dispatched. Deterministic evidence continues to
+  exclude the `event` timestamp.
+
+## Isolated wheel check for `f2271a8` (2027-01-01)
+
+- **Build**: `uv build --out-dir` from the clean checkout at `14fe7ec` (the
+  receipt tree whose code is `f2271a8`) produced
+  `chromamcp-0.0.1-py3-none-any.whl` (SHA-256
+  `efad8556f6cfdf9f5c382db77cf1359e683487b4f47968e864cefe9b4dba8bb3`) and
+  `chromamcp-0.0.1.tar.gz` (SHA-256
+  `4292831385e66a35b9123acad511882e9035d23a41bd62050994e81e2b70cf29`). The
+  wheel carries 32 entries including `chromamcp/py.typed` and `LICENSE`, with
+  no tests.
+- **Isolated installs**: fresh Python 3.13.18 environments imported
+  `chromamcp 0.0.1` from `site-packages`. The base environment resolved
+  `mcp==2.4.1`, `numpy==2.6.0`, `pyyaml==6.0.5`; over real stdio JSON-RPC it
+  started the installed server and listed all seven tools. A second isolated
+  environment with released `msmcp==1.1.0` ran selected repository tests
+  against the installed wheel (`pytest 9.2.0` added only to that check
+  environment; the wheel is unchanged): 6 passed in 11.41s, covering stored
+  load/summary/release, the long Unicode stored payload bound, operation
+  arguments, the reconstructed multichannel wire bound, reconstruction versus
+  native origin, and the downstream trend consumer example. The installed
+  base wheel ran `examples/usp-621-system-suitability/run_sst.py` with exit 0.
+- **Limitations**: fixtures are synthetic; these ad hoc checks are outside
+  `make check`; no GUI client was exercised and no experimental qualification
+  was rerun.
+
 ## Demonstrated defects and candidate remediation
 
 Each row records a defect reproduced on the named baseline before its minimal

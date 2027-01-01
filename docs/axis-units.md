@@ -103,10 +103,13 @@ channel:
   type term. The channel is ingested and summarised, but peak integration is
   refused and sequence/trend measurements are `not-evaluated`.
 
-The eligibility object includes the limited scope string and is preserved in
-MCP channel metadata, peak integration evidence and sequence/trend provenance.
-Callers still supply explicit peak windows, baselines, blank regions, void
-time, units and laboratory criteria; eligibility does not invent any of them.
+The limited eligibility scope string is published once per MCP
+`load_chromatogram`, `summarise_chromatogram`, `integrate_peaks` and
+`compute_suitability` response as top-level `measurement_scope`; per-channel
+`measurement_eligibility` carries `status` and `reason`. Sequence and trend
+evidence retain the same status, reason and scope object. Callers still supply
+explicit peak windows, baselines, blank regions, void time, units and
+laboratory criteria; eligibility does not invent any of them.
 
 The reader does not resolve `referenceableParamGroupRef`; chromatogram content
 using those references is refused with a request to re-export parameters inline.

@@ -10,6 +10,7 @@ with its text intact; and a 100k-point chromatogram must round-trip as a handle.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -96,6 +97,72 @@ def _mzml_two_peaks(tmp_path: Path) -> Path:
     return _write(tmp_path, text)
 
 
+def _unicode_multichannel_mzml(tmp_path: Path) -> Path:
+    """A long Unicode nested path and five channels with Unicode metadata."""
+    time, intensity = _trace(100)
+    document = _document(
+        [
+            _chromatogram(
+                "tic_总离子流_01",
+                kind_accession=_ACC_TIC,
+                kind_name="total ion current chromatogram",
+                time=time,
+                intensity=intensity,
+            ),
+            _chromatogram(
+                "xic_样品-αβγ_02",
+                kind_accession="MS:1000627",
+                kind_name="selected ion current chromatogram — 样品α",
+                time=time,
+                intensity=intensity,
+                target_mz=521.3155,
+            ),
+            _chromatogram(
+                "bpc_基质_03",
+                kind_accession="MS:1000628",
+                kind_name="basepeak chromatogram",
+                time=time,
+                intensity=intensity,
+            ),
+            _chromatogram(
+                "uv_230nm_吸收_04",
+                kind_accession=_ACC_ABSORPTION,
+                kind_name="absorption chromatogram — 吸光度",
+                time=time,
+                intensity=intensity,
+                intensity_unit=("UO:0000269", "absorbance unit — 吸光度单位 δ"),
+            ),
+            _chromatogram(
+                "em_发射_05",
+                kind_accession="MS:1000813",
+                kind_name="emission chromatogram",
+                time=time,
+                intensity=intensity,
+            ),
+        ]
+    )
+    leaf = "sample-样品-" + ("样品-" * 12) + "δ.mzML"
+    parts = [
+        "projects",
+        "2027",
+        "01-月",
+        "study-稳定性-批次-αβγ",
+        "仪器-01",
+        "数据",
+        "reports",
+    ]
+    base = tmp_path
+    candidate = base.joinpath(*parts) / leaf
+    target_length = 200
+    if len(str(candidate)) < target_length:
+        filler = "x" * max(1, target_length - len(str(candidate)) - 1)
+        base = base / filler
+    path = base.joinpath(*parts) / leaf
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(document, encoding="utf-8")
+    return path
+
+
 class _Wire:
     """A real stdio client: spawn the server and speak JSON-RPC to it."""
 
@@ -113,6 +180,7 @@ class _Wire:
             env=env,
         )
         self._id = 0
+        self.last_raw = ""
         self._rpc(
             "initialize",
             {
@@ -142,6 +210,7 @@ class _Wire:
         assert self.proc.stdout is not None
         line = self.proc.stdout.readline()
         assert line.strip(), "the server closed stdout"
+        self.last_raw = line
         frame = json.loads(line)
         assert frame["jsonrpc"] == "2.0"
         return frame
@@ -183,6 +252,18 @@ def _text(result: dict[str, object]) -> str:
 def _payload(result: dict[str, object]) -> Any:
     assert result["isError"] is False, _text(result)
     return json.loads(_text(result))
+
+
+def _channel_axes(payload: Any, channel_index: int = 0) -> dict[str, Any]:
+    """Resolve a compact channel axis reference through the shared catalog."""
+    channel = payload["channels"][channel_index]
+    catalog = payload["provenance"]["axes"]
+    time_unit = catalog["time"][channel["axes"]["time"]]
+    intensity_unit = catalog["intensity"][channel["axes"]["intensity"]]
+    return {
+        "time": {**time_unit, "source_range": channel["axes"]["range"]},
+        "intensity": intensity_unit,
+    }
 
 
 # --- the wire --------------------------------------------------------------
@@ -277,9 +358,10 @@ def test_absorption_chromatogram_type_units_and_measurements_cross_the_wire(
     ]
     assert channel["measurement_eligibility"]["status"] == "eligible"
     assert channel["measurement_eligibility"]["reason"] is None
-    assert "not detector linearity" in channel["measurement_eligibility"]["scope"]
-    assert channel["axes"]["intensity"]["unit"] == "absorbance unit"
-    assert channel["axes"]["intensity"]["source_unit"]["accession"] == "UO:0000269"
+    assert "not detector linearity" in loaded["measurement_scope"]
+    axes = _channel_axes(loaded)
+    assert axes["intensity"]["unit"] == "absorbance unit"
+    assert axes["intensity"]["source_unit"]["accession"] == "UO:0000269"
 
     summary = _payload(
         wire.call(
@@ -425,6 +507,92 @@ def test_a_100k_point_chromatogram_round_trips_as_a_handle(
     assert len(text) < 4000, (
         f"the trace crossed the context boundary ({len(text)} chars)"
     )
+
+
+def test_long_unicode_multichannel_wire_payload_stays_within_the_response_budget(
+    wire: _Wire, tmp_path: Path
+) -> None:
+    path = _unicode_multichannel_mzml(tmp_path)
+    assert len(str(path)) >= 200
+    loaded_result = wire.call("load_chromatogram", {"path": str(path)})
+    assert loaded_result["isError"] is False
+    assert set(loaded_result) == {"content", "isError"}
+    assert isinstance(loaded_result["content"], list)
+    assert len(loaded_result["content"]) == 1
+    assert set(loaded_result["content"][0]) == {"type", "text"}
+    assert loaded_result["content"][0]["type"] == "text"
+    loaded_text = _text(loaded_result)
+    loaded = json.loads(loaded_text)
+    assert loaded_text == json.dumps(
+        loaded, ensure_ascii=False, separators=(",", ":")
+    ), "the content block is not the exact compact serialization"
+    assert "structuredContent" not in wire.last_raw
+    assert len(loaded_text) < 4000, (
+        f"the load payload crossed the context boundary ({len(loaded_text)} chars)"
+    )
+    assert len(wire.last_raw) < 4000, (
+        f"the load wire frame crossed the context boundary ({len(wire.last_raw)} chars)"
+    )
+    raw_frame = json.loads(wire.last_raw)
+    assert raw_frame["result"] == loaded_result
+    assert wire.last_raw == (
+        json.dumps(raw_frame, ensure_ascii=False, separators=(",", ":")) + "\n"
+    )
+    assert loaded["schema_version"] == "1.0"
+    assert loaded["n_channels"] == 5
+    assert loaded["provenance"]["input_file"] == {
+        "path": str(path),
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+    }
+    assert "not detector linearity" in loaded["measurement_scope"]
+    assert [channel["id"] for channel in loaded["channels"]] == [
+        "tic_总离子流_01",
+        "xic_样品-αβγ_02",
+        "bpc_基质_03",
+        "uv_230nm_吸收_04",
+        "em_发射_05",
+    ]
+    assert all(
+        channel["origin"] == "stored_by_acquisition_system"
+        for channel in loaded["channels"]
+    )
+    assert loaded["channels"][1]["chromatogram_type_terms"] == [
+        {
+            "accession": "MS:1000627",
+            "name": "selected ion current chromatogram — 样品α",
+            "cv_ref": "MS",
+        }
+    ]
+    axes = _channel_axes(loaded, 3)
+    assert axes["intensity"]["unit"] == "absorbance unit — 吸光度单位 δ"
+    assert axes["intensity"]["source_unit"]["accession"] == "UO:0000269"
+    assert len(loaded["provenance"]["axes"]["time"]) == 1
+    assert len(loaded["provenance"]["axes"]["intensity"]) == 2
+
+    summary_result = wire.call(
+        "summarise_chromatogram", {"reference": loaded["reference"]}
+    )
+    assert set(summary_result) == {"content", "isError"}
+    assert "structuredContent" not in wire.last_raw
+    summary_text = _text(summary_result)
+    summary = json.loads(summary_text)
+    assert summary_text == json.dumps(
+        summary, ensure_ascii=False, separators=(",", ":")
+    )
+    summary_frame = json.loads(wire.last_raw)
+    assert summary_frame["result"] == summary_result
+    assert wire.last_raw == (
+        json.dumps(summary_frame, ensure_ascii=False, separators=(",", ":")) + "\n"
+    )
+    assert len(summary_text) < 4000, (
+        f"the summary payload crossed the context boundary ({len(summary_text)} chars)"
+    )
+    assert len(wire.last_raw) < 4000, (
+        f"the summary wire frame crossed the context boundary ({len(wire.last_raw)} chars)"
+    )
+    assert summary["channels"] == loaded["channels"]
+    assert summary["provenance"]["axes"] == loaded["provenance"]["axes"]
+    assert summary["measurement_scope"] == loaded["measurement_scope"]
 
 
 def test_every_response_carries_evidence_and_a_separate_event_block(
@@ -800,8 +968,14 @@ def test_axis_units_follow_the_source_through_the_panel(
         ),
     )
     loaded = _payload(wire.call("load_chromatogram", {"path": str(path)}))
-    axes = loaded["channels"][0]["axes"]
-    assert loaded["provenance"]["axes"] == [axes]
+    channel = loaded["channels"][0]
+    assert channel["axes"]["time"] == 0
+    assert channel["axes"]["intensity"] == 0
+    assert channel["axes"]["range"] == [source_time[0], source_time[-1]]
+    catalog = loaded["provenance"]["axes"]
+    assert len(catalog["time"]) == 1
+    assert len(catalog["intensity"]) == 1
+    axes = _channel_axes(loaded)
     assert axes["time"]["unit"] == "min"
     assert axes["time"]["source_unit"]["accession"] == time_unit[0]
     assert axes["time"]["source_range"] == [source_time[0], source_time[-1]]
@@ -811,7 +985,8 @@ def test_axis_units_follow_the_source_through_the_panel(
     summary = _payload(
         wire.call("summarise_chromatogram", {"reference": loaded["reference"]})
     )
-    assert summary["channels"][0]["axes"] == axes
+    assert _channel_axes(summary) == axes
+    assert summary["provenance"]["axes"] == catalog
     peaks = _payload(
         wire.call(
             "integrate_peaks",

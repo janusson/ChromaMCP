@@ -99,6 +99,7 @@ from chromamcp.errors import (
 )
 
 __all__ = [
+    "MEASUREMENT_SCOPE",
     "ORIGIN_RECONSTRUCTED",
     "ORIGIN_STORED",
     "Chromatogram",
@@ -221,9 +222,10 @@ _CHROMATOGRAM_PARENT: dict[ChromatogramKind, ChromatogramKind] = {
 MEASUREMENT_ELIGIBLE = "eligible"
 MEASUREMENT_NOT_APPLICABLE = "not-applicable"
 MEASUREMENT_NOT_EVALUATED = "not-evaluated"
-_MEASUREMENT_SCOPE = (
-    "generic signal descriptors only; not detector linearity, quantitation, "
-    "unit or blank validity, peak identity, void time or method suitability"
+#: Limited meaning of an eligible status, shared by every channel.
+MEASUREMENT_SCOPE = (
+    "signal descriptors only; not detector linearity, quantitation, "
+    "unit/blank validity, peak identity, void time or suitability"
 )
 _CHROMATOGRAPHIC_DETECTOR_KINDS = frozenset(
     {
@@ -283,7 +285,7 @@ class MeasurementEligibility:
     @property
     def scope(self) -> str:
         """The limited meaning of an eligible status."""
-        return _MEASUREMENT_SCOPE
+        return MEASUREMENT_SCOPE
 
     def as_dict(self) -> dict[str, str | None]:
         """Serialisable form used in channel metadata and provenance."""
@@ -396,21 +398,18 @@ def reader_scope() -> dict[str, object]:
     """Describe the recognized chromatogram subset and content it omits."""
     return {
         "recognized": [
-            "mzML run chromatogramList chromatogram entries",
-            "direct inline PSI-MS chromatogram type terms (TIC, XIC, BPC, SIM, SRM, "
-            "ion current, precursor ion current, absorption, emission, "
-            "electromagnetic radiation, temperature, pressure, flow rate) and "
-            "selected ion m/z",
-            "time and intensity arrays using 32-bit or 64-bit floats, uncompressed or zlib",
-            "explicit second or minute time units, normalized to minutes",
+            "chromatogramList channels",
+            "inline PSI-MS type terms and selected ion m/z",
+            "32/64-bit float time and intensity arrays, plain or zlib",
+            "second or minute time units normalized to minutes",
         ],
         "omissions": [
             "spectrumList and spectra",
             "indexedmzML wrapper and index",
             "referenceableParamGroupRef terms",
             "MS-Numpress arrays",
-            "detector, wavelength, polarity, isolation, and transition semantics",
-            "full mzML schema and controlled-vocabulary checks",
+            "detector/wavelength/polarity/isolation/transition semantics",
+            "full mzML schema and CV checks",
         ],
     }
 

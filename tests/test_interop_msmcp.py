@@ -36,7 +36,7 @@ from chromamcp.io import (
 )
 from chromamcp.io.msmcp_adapter import BACKEND_NAME
 from chromamcp.security import FilesystemPolicy
-from tests.test_server import _payload, _text, _Wire
+from tests.test_server import _channel_axes, _payload, _text, _Wire
 
 NS = "http://psi.hupo.org/ms/mzml"
 TIMES_MIN = [0.0, 0.5, 1.0, 1.5]
@@ -624,9 +624,8 @@ def test_server_load_chromatogram_reconstruction_and_native_origin(
             "name": "chromamcp.io.mzml",
             "version": metadata.version("chromamcp"),
         }
+        assert native["reconstruction"] is None
         assert native["channels"][0]["origin"] == ORIGIN_STORED
-        assert native["channels"][0]["backend"] == native["backend"]
-        assert native["channels"][0]["extraction_parameters"] is None
 
         reconstructed = _payload(
             client.call(
@@ -643,6 +642,13 @@ def test_server_load_chromatogram_reconstruction_and_native_origin(
         assert reconstructed["backend"]["name"] == BACKEND_NAME
         assert reconstructed["backend"]["version"] == metadata.version("msmcp")
         assert reconstructed["reconstruction"]["origin"] == ORIGIN_RECONSTRUCTED
+        assert reconstructed["reconstruction"]["extraction_parameters"][
+            "targets_mz"
+        ] == [100.0]
+        assert (
+            reconstructed["reconstruction"]["extraction_parameters"]["tolerance_unit"]
+            == "Da"
+        )
         assert reconstructed["provenance"]["reader"] == BACKEND_NAME
         assert "native chromatogramList channels" in " ".join(
             reconstructed["reader_scope"]["omissions"]
@@ -656,15 +662,12 @@ def test_server_load_chromatogram_reconstruction_and_native_origin(
         )
         channels = reconstructed["channels"]
         assert [item["kind"] for item in channels] == ["tic", "bpc", "xic"]
-        for channel in channels:
+        for index, channel in enumerate(channels):
             assert channel["origin"] == ORIGIN_RECONSTRUCTED
-            assert channel["backend"]["name"] == BACKEND_NAME
-            assert channel["backend"]["version"] == metadata.version("msmcp")
-            assert channel["extraction_parameters"]["targets_mz"] == [100.0]
-            assert channel["extraction_parameters"]["tolerance_unit"] == "Da"
-            assert channel["axes"]["time"]["unit"] == "min"
-            assert channel["axes"]["time"]["source_unit"]["accession"] == ("UO:0000031")
-            assert channel["axes"]["intensity"]["unit"] == "unknown"
+            axes = _channel_axes(reconstructed, index)
+            assert axes["time"]["unit"] == "min"
+            assert axes["time"]["source_unit"]["accession"] == ("UO:0000031")
+            assert axes["intensity"]["unit"] == "unknown"
         summary = _payload(
             client.call(
                 "summarise_chromatogram",
@@ -688,6 +691,160 @@ def test_server_load_chromatogram_reconstruction_and_native_origin(
         assert peaks["provenance"]["reader"] == BACKEND_NAME
     finally:
         client.close()
+
+
+def test_reconstructed_multichannel_wire_payload_stays_within_the_response_budget(
+    tmp_path: Path,
+) -> None:
+    leaf = "sample-样品-" + ("样品-" * 12) + "δ.mzML"
+    parts = [
+        "projects",
+        "2027",
+        "01-月",
+        "study-稳定性-批次-αβγ",
+        "仪器-01",
+        "数据",
+        "reports",
+    ]
+    candidate = tmp_path.joinpath(*parts) / leaf
+    target_length = 200
+    base = tmp_path
+    if len(str(candidate)) < target_length:
+        base = tmp_path / ("x" * max(1, target_length - len(str(candidate)) - 1))
+    path = base.joinpath(*parts) / leaf
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(_document(_spectra()), encoding="utf-8")
+    assert len(str(path)) >= target_length
+    args: dict[str, object] = {
+        "path": str(path),
+        "reconstruct_from_spectra": True,
+        "targets_mz": [100.0],
+        "tolerance": 0.01,
+        "tolerance_unit": "Da",
+    }
+    client = _Wire(allowed_root=tmp_path)
+    try:
+        result = client.call("load_chromatogram", args)
+        assert result["isError"] is False
+        assert set(result) == {"content", "isError"}
+        loaded_text = _text(result)
+        loaded = json.loads(loaded_text)
+        assert loaded_text == json.dumps(
+            loaded, ensure_ascii=False, separators=(",", ":")
+        )
+        assert "structuredContent" not in client.last_raw
+        assert len(loaded_text) < 4000, (
+            f"the reconstructed payload crossed the bound ({len(loaded_text)} chars)"
+        )
+        assert len(client.last_raw) < 4000, (
+            f"the reconstructed frame crossed the bound ({len(client.last_raw)} chars)"
+        )
+        frame = json.loads(client.last_raw)
+        assert frame["result"] == result
+        assert client.last_raw == (
+            json.dumps(frame, ensure_ascii=False, separators=(",", ":")) + "\n"
+        )
+        reconstruction = loaded["reconstruction"]
+        assert reconstruction["origin"] == ORIGIN_RECONSTRUCTED
+        extraction = reconstruction["extraction_parameters"]
+        assert extraction["targets_mz"] == [100.0]
+        assert extraction["tolerance_unit"] == "Da"
+        assert extraction["ms_level"] == 1
+        assert "intensity_units" not in extraction
+        assert extraction["tic_calculation"].startswith("sum_all_reported_intensities")
+        assert "backend" not in reconstruction
+        assert "source_time_unit_accession" not in extraction
+        acquisition = reconstruction["acquisition"]
+        assert acquisition["scanned_spectra"] == len(SCANS)
+        assert "retention_time_units" not in acquisition
+        assert "selected_representation_counts" not in acquisition
+        assert "selected_ms_level" not in acquisition
+        assert "spectrum_counts_by_ms_level" not in acquisition
+        assert reconstruction["completeness"]["max_spectra"] == 10000
+        assert reconstruction["missing_observations"] == []
+        assert reconstruction["warnings"]
+        assert reconstruction["mzml_container"] == "mzML"
+        assert loaded["provenance"]["input_file"] == {
+            "path": str(path),
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        }
+        assert loaded["provenance"]["reader"] == BACKEND_NAME
+        assert [channel["origin"] for channel in loaded["channels"]] == [
+            ORIGIN_RECONSTRUCTED
+        ] * 3
+        for index in range(3):
+            axes = _channel_axes(loaded, index)
+            assert axes["time"]["unit"] == "min"
+            assert axes["intensity"]["unit"] == "unknown"
+
+        summary_result = client.call(
+            "summarise_chromatogram", {"reference": loaded["reference"]}
+        )
+        assert set(summary_result) == {"content", "isError"}
+        summary_text = _text(summary_result)
+        summary = json.loads(summary_text)
+        assert summary_text == json.dumps(
+            summary, ensure_ascii=False, separators=(",", ":")
+        )
+        assert "structuredContent" not in client.last_raw
+        assert len(summary_text) < 4000
+        assert len(client.last_raw) < 4000
+        assert summary["reader_scope"] == loaded["reader_scope"]
+        assert summary["reconstruction"] == reconstruction
+    finally:
+        client.close()
+
+
+def test_compact_reconstruction_keeps_non_derivable_acquisition_fields() -> None:
+    from chromamcp.server.server import _compact_reconstruction
+
+    def compact(*, ms_level: int, acquisition: dict[str, object]) -> dict[str, object]:
+        return _compact_reconstruction(
+            origin=ORIGIN_RECONSTRUCTED,
+            extraction_parameters={"ms_level": ms_level},
+            acquisition=acquisition,
+            completeness={},
+            missing_observations=[],
+            warnings=[],
+            mzml_container="mzML",
+        )
+
+    uniform = compact(
+        ms_level=1,
+        acquisition={
+            "scanned_spectra": 4,
+            "selected_ms_level": 1,
+            "spectrum_counts_by_ms_level": {"1": 4},
+        },
+    )
+    assert uniform["acquisition"] == {"scanned_spectra": 4}
+
+    extra_level = compact(
+        ms_level=1,
+        acquisition={
+            "scanned_spectra": 4,
+            "selected_ms_level": 1,
+            "spectrum_counts_by_ms_level": {"1": 3, "2": 1},
+        },
+    )
+    assert extra_level["acquisition"] == {
+        "scanned_spectra": 4,
+        "spectrum_counts_by_ms_level": {"1": 3, "2": 1},
+    }
+
+    different_level = compact(
+        ms_level=2,
+        acquisition={
+            "scanned_spectra": 4,
+            "selected_ms_level": 1,
+            "spectrum_counts_by_ms_level": {"1": 4},
+        },
+    )
+    assert different_level["acquisition"] == {
+        "scanned_spectra": 4,
+        "selected_ms_level": 1,
+        "spectrum_counts_by_ms_level": {"1": 4},
+    }
 
 
 def test_server_reconstruction_refuses_ambiguous_metadata_and_unflagged_params(
