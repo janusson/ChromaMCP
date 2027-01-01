@@ -381,6 +381,31 @@ scripts were ad hoc release tooling and are not committed.
   rerun; no hosted CI was dispatched. Deterministic evidence continues to
   exclude the `event` timestamp.
 
+## Isolated wheel check for `f2271a8` (2027-01-01)
+
+- **Build**: `uv build --out-dir` from the clean checkout at `14fe7ec` (the
+  receipt tree whose code is `f2271a8`) produced
+  `chromamcp-0.0.1-py3-none-any.whl` (SHA-256
+  `efad8556f6cfdf9f5c382db77cf1359e683487b4f47968e864cefe9b4dba8bb3`) and
+  `chromamcp-0.0.1.tar.gz` (SHA-256
+  `4292831385e66a35b9123acad511882e9035d23a41bd62050994e81e2b70cf29`). The
+  wheel carries 32 entries including `chromamcp/py.typed` and `LICENSE`, with
+  no tests.
+- **Isolated installs**: fresh Python 3.13.18 environments imported
+  `chromamcp 0.0.1` from `site-packages`. The base environment resolved
+  `mcp==2.4.1`, `numpy==2.6.0`, `pyyaml==6.0.5`; over real stdio JSON-RPC it
+  started the installed server and listed all seven tools. A second isolated
+  environment with released `msmcp==1.1.0` ran selected repository tests
+  against the installed wheel (`pytest 9.2.0` added only to that check
+  environment; the wheel is unchanged): 6 passed in 11.41s, covering stored
+  load/summary/release, the long Unicode stored payload bound, operation
+  arguments, the reconstructed multichannel wire bound, reconstruction versus
+  native origin, and the downstream trend consumer example. The installed
+  base wheel ran `examples/usp-621-system-suitability/run_sst.py` with exit 0.
+- **Limitations**: fixtures are synthetic; these ad hoc checks are outside
+  `make check`; no GUI client was exercised and no experimental qualification
+  was rerun.
+
 ## Demonstrated defects and candidate remediation
 
 Each row records a defect reproduced on the named baseline before its minimal
