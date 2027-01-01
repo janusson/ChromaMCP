@@ -222,9 +222,8 @@ MEASUREMENT_ELIGIBLE = "eligible"
 MEASUREMENT_NOT_APPLICABLE = "not-applicable"
 MEASUREMENT_NOT_EVALUATED = "not-evaluated"
 _MEASUREMENT_SCOPE = (
-    "generic chromatographic signal descriptors only; not detector linearity, "
-    "quantitative response, unit validity, blank validity, peak identity, "
-    "void time or method suitability"
+    "generic signal descriptors only; not detector linearity, quantitation, "
+    "unit or blank validity, peak identity, void time or method suitability"
 )
 _CHROMATOGRAPHIC_DETECTOR_KINDS = frozenset(
     {
@@ -404,9 +403,6 @@ def reader_scope() -> dict[str, object]:
             "selected ion m/z",
             "time and intensity arrays using 32-bit or 64-bit floats, uncompressed or zlib",
             "explicit second or minute time units, normalized to minutes",
-            "measurement eligibility: detector channels eligible; ancillary "
-            "temperature/pressure/flow-rate traces not-applicable; unlisted "
-            "type terms not-evaluated",
         ],
         "omissions": [
             "spectrumList and spectra",
