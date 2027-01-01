@@ -24,7 +24,7 @@ path contains no LLM: `server/` is the only package that imports the MCP SDK.
 
 | In M1 | Not in M1 |
 |---|---|
-| mzML chromatogram ingestion (TIC, XIC, BPC) | Vendor raw formats — refused with a conversion instruction |
+| mzML chromatogram ingestion (TIC, XIC, BPC, SIM, SRM and non-MS absorption/emission plus recognized ancillary PSI-MS types; ancillary traces ingest/summarise only, with separate peak-measurement eligibility) | Vendor raw formats — refused with a conversion instruction |
 | Optional bounded adapter to released MSMCP for spectrum-derived TIC/BPC/XIC with explicit stored/reconstructed origin | Native chromatogramList in the adapter; referenceable parameter-group resolution; unreleased upstream branches |
 | Pure metric functions with cited formula ids | Peak detection or integration as a feature |
 | Synthetic fixtures with analytic ground truth | Sequence evaluation, drift and trend logic (M3) |
@@ -33,13 +33,39 @@ path contains no LLM: `server/` is the only package that imports the MCP SDK.
 
 ## Ingestion: supported, refused, never done
 
-Supported: inline `binaryDataArray` content for TIC (`MS:1000235`), XIC (`MS:1000627`) and BPC
-(`MS:1000628`); 32- and 64-bit precision; zlib compression; an explicit time `unitAccession`
-(second or minute); declared `count` attributes checked against the child elements.
+Supported: inline `binaryDataArray` content with recognized PSI-MS chromatogram type terms —
+TIC (`MS:1000235`), XIC (`MS:1000627`), BPC (`MS:1000628`), SIM (`MS:1001472`), SRM
+(`MS:1001473`), ion current (`MS:1000810`), precursor ion current (`MS:4000025`), absorption
+(`MS:1000812`), emission (`MS:1000813`), electromagnetic radiation (`MS:1000811`), temperature
+(`MS:1002715`), pressure (`MS:1003019`) and flow rate (`MS:1003020`) — with declared type terms
+retained verbatim including source `cvRef` (accession, name and CV reference); 32- and 64-bit
+precision; zlib compression; an explicit time `unitAccession` (second or minute); declared
+`count` attributes checked against the child elements. A declared subtype takes precedence over
+its declared CV parent in either declaration order; unrelated recognized type terms are refused
+as conflicting and unlisted type terms are reported as `other` without guessing. Obsolete
+(`MS:1001474`) and tabular (`MS:4000104`) vocabulary terms are not treated as recognized
+time-and-intensity chromatogram types.
 
 Refused, each with a reason: the `indexedmzML` wrapper; `referenceableParamGroupRef` terms;
 MS-Numpress arrays; an array with no precision term; a time unit given by name without an
-accession, or none at all; any vendor binary format.
+accession, or none at all; any vendor binary format; and peak integration on an ineligible
+channel.
+
+### Measurement eligibility
+
+Recognizing a chromatogram type does not establish that every chromatographic measurement or
+suitability calculation applies to that channel. Each channel carries an explicit
+`measurement_eligibility` status:
+
+| Channel kinds | Status | Behaviour |
+|---|---|---|
+| TIC, XIC, BPC, ion current, SIM, SRM, precursor ion current, electromagnetic radiation, absorption, emission | `eligible` | Generic peak geometry and registered signal descriptors may be requested; detector linearity, quantitative response, unit validity, blank/void-time validity, peak identity and method suitability remain caller evidence and `not-evaluated` applicability |
+| Temperature, pressure, flow rate | `not-applicable` | Recognized ancillary system traces are ingested and summarised only; `integrate_peaks` refuses them and sequence/trend peak measurements are `not-evaluated` with the reason |
+| `other` (missing or unlisted type term) | `not-evaluated` | Ingested and summarised, but chromatographic applicability cannot be established; peak integration is refused and sequence/trend peak measurements are `not-evaluated` |
+
+Eligibility is computed from the classified channel kind and is exposed additively in channel
+metadata and downstream evidence. Pure metric functions remain channel-agnostic array/arithmetic
+functions; the server and sequence layers enforce this eligibility gate before invoking them.
 
 Never done by the native reader: intensity conversion, a unit inferred from the chromatogram kind,
 full schema or controlled-vocabulary checking, or reading spectra. The optional bounded MSMCP
@@ -83,7 +109,9 @@ peak table is reported explicitly with every per-peak metric marked not evaluate
 Time is minutes throughout. The reader retains the decoded source time, the three source unit
 attributes and the conversion factor. Intensity labels are opaque strings: retaining one does not
 establish that it is dimensionally correct. `peak_area` requires a minutes grid; that is a stated
-precondition, not a value the function is able to check.
+precondition, not a value the function is able to check. Peak integration and suitability results
+are available only for channels whose `measurement_eligibility.status` is `eligible`; ancillary
+temperature, pressure and flow-rate traces and unknown `other` channels are not measured.
 
 ## What the tolerances mean
 
@@ -126,10 +154,14 @@ publishes top-level `schema_version: "1.0"`.
 (`reconstruct_from_spectra`, `targets_mz`, `tolerance`, `tolerance_unit`,
 `ms_level`, `retention_time_range_min`, `max_spectra`) and returns the same seven
 tool surface; stored mode ignores no reconstruction parameters silently and
-refuses them if the explicit flag is absent.
+refuses them if the explicit flag is absent. Channel metadata additively includes
+`chromatogram_type_terms` (with `cv_ref`) and `measurement_eligibility`;
+`integrate_peaks` and `compute_suitability` preserve the channel kind, retained type terms and
+eligibility in their responses and handle provenance within schema `1.0`.
 
 `integrate_peaks` measures caller-supplied index windows through the geometry above. It detects no
-peaks and chooses no windows; supplying the window is the caller's step.
+peaks and chooses no windows; supplying the window is the caller's step. It refuses a channel whose
+`measurement_eligibility` is not `eligible` with the recorded reason.
 
 ## Filesystem boundary
 
@@ -158,6 +190,25 @@ synthetic check suite with its own reference formulas, derived tolerances, refus
 over-the-wire MCP checks; its applicability remains synthetic and `not-evaluated` for any caller
 trace.
 
+The post-merge PSI-MS chromatogram-type increment changes ingestion classification, adds fail-closed
+peak-measurement eligibility/refusal and additive channel metadata/provenance; the metric equations
+and geometry remain those qualified at `ad2191f`, so external experimental qualification was not
+rerun for it and remains attributable to `ad2191f`. A targeted synthetic differential check against
+`ad2191f` (whose `src` and `tests` trees are identical to merged `main` at `4205be8`) observed
+identical pre-existing fields after removing additive metadata and run-time timestamps across
+`load_chromatogram`, `summarise_chromatogram`, `integrate_peaks`, `compute_suitability`,
+`assess_sequence`, `trend_qc` and `release_reference` for an eligible TIC workflow, and unchanged
+measurement values for absorption after its classification changed from `other` to `absorption`.
+Ancillary temperature/pressure/flow-rate and unlisted `other` channels remain ingestible and
+summarisable, while peak integration is now refused with the recorded `not-applicable` or
+`not-evaluated` reason. On 2026-12-28, the full gate on `feat/psi-ms-chromatogram-types` passed
+`make check` with `446 passed in 23.35s` (Ruff format 82 files, Ruff check, mypy 58 source files and
+basedpyright all passed), including direct reader checks for every recognized type,
+subtype/parent handling, conflicting-type refusal, eligibility enforcement at server, sequence and
+trend boundaries, and an independent over-the-wire absorption-chromatogram workflow using retained
+type terms and explicit absorbance units. The same gate passed in a clean clone of
+`c6c17b81a42380d989a05129fa103d1beff33d37` (`446 passed in 22.60s`).
+
 ## Packaging and isolated installation check
 
 From a synced checkout, build the distribution and install the wheel into an
@@ -184,7 +235,16 @@ docs were launched as configured with the installed interpreter. A separate
 isolated environment with released `msmcp==1.1.0` exercised stored and
 reconstructed channels and the adapter refusals. The ad hoc workflow scripts
 are outside `make check`; no GUI client was exercised. Details are recorded in
-`docs/independent-validation.md`.
+`docs/independent-validation.md`. On 2026-12-28 the same isolated workflow was
+repeated for the wheel built from clean clone `c6c17b8`: `initialize` and
+`tools/list` exposed all seven tools; TIC load, summary, peak integration,
+suitability, sequence assessment, trend QC and handle release succeeded;
+refusals covered a released handle, a recognized pressure channel
+(`not-applicable`), an unlisted type (`not-evaluated`), a vendor `.raw` input
+(`MSConvert` guidance), a path outside `CHROMAMCP_ALLOWED_ROOT` and an
+out-of-range channel; a separate isolated environment with released
+`msmcp==1.1.0` reconstructed TIC/BPC/XIC channels over stdio with retained
+origin, eligibility and `unknown` intensity unit.
 
 ## What is not established
 

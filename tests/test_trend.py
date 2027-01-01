@@ -13,7 +13,13 @@ import yaml
 from chromamcp.errors import PathEscapeError, TrendError
 from chromamcp.security import FilesystemPolicy
 from chromamcp.trend import evaluate_trend, parse_trend
-from tests.test_io_mzml import _ACC_TIC, _chromatogram, _document, _write
+from tests.test_io_mzml import (
+    _ACC_TEMPERATURE,
+    _ACC_TIC,
+    _chromatogram,
+    _document,
+    _write,
+)
 from tests.test_server import _payload, _Wire
 
 STEP = 0.25
@@ -70,6 +76,8 @@ def _write_source(
     include_blank: bool = True,
     intensity_unit: tuple[str, str] | None = None,
     blank_pattern: tuple[float, ...] | None = None,
+    kind_accession: str = _ACC_TIC,
+    kind_name: str = "total ion current chromatogram",
 ) -> str:
     values = _trace(
         main_height=main_height,
@@ -85,8 +93,8 @@ def _write_source(
         [
             _chromatogram(
                 "tic",
-                kind_accession=_ACC_TIC,
-                kind_name="total ion current chromatogram",
+                kind_accession=kind_accession,
+                kind_name=kind_name,
                 time=TIME,
                 intensity=values,
                 intensity_unit=intensity_unit,
@@ -186,6 +194,8 @@ def _simple_observation(
     replicate_heights: list[float] | None = None,
     replicate_measurements: list[str] | None = None,
     blank_pattern: tuple[float, ...] | None = None,
+    kind_accession: str = _ACC_TIC,
+    kind_name: str = "total ion current chromatogram",
 ) -> tuple[str, str]:
     _ensure_criteria(tmp_path, identifier=criteria_identifier, name=criteria_file)
     if replicate_heights is not None:
@@ -239,6 +249,8 @@ def _simple_observation(
         include_blank=include_blank,
         intensity_unit=intensity_unit,
         blank_pattern=blank_pattern,
+        kind_accession=kind_accession,
+        kind_name=kind_name,
     )
     seq_name = _write_sequence(
         tmp_path,
@@ -896,6 +908,64 @@ def test_missing_baseline_observation_prevents_baseline_and_control(
     )
     assert i_rule["status"] == "not-evaluated"
     assert "baseline" in str(i_rule["reason"]).lower()
+
+
+def test_ineligible_temperature_channel_leaves_trend_series_not_evaluated(
+    tmp_path: Path,
+) -> None:
+    _ensure_criteria(tmp_path)
+    seq_a, criteria_file = _simple_observation(
+        tmp_path,
+        "temp-a",
+        main_height=10.0,
+        kind_accession=_ACC_TEMPERATURE,
+        kind_name="temperature chromatogram",
+    )
+    seq_b, _ = _simple_observation(
+        tmp_path,
+        "temp-b",
+        main_height=10.0,
+        kind_accession=_ACC_TEMPERATURE,
+        kind_name="temperature chromatogram",
+    )
+    seq_c, _ = _simple_observation(
+        tmp_path,
+        "temp-c",
+        main_height=10.0,
+        kind_accession=_ACC_TEMPERATURE,
+        kind_name="temperature chromatogram",
+    )
+    observations = [
+        _observation("base-a", 1, seq_a, criteria_file),
+        _observation("base-b", 2, seq_b, criteria_file),
+        _observation("monitor", 3, seq_c, criteria_file),
+    ]
+    trend_path = _write_trend(
+        tmp_path,
+        series=[_series("height", "peak_height", peak="main")],
+        observations=observations,
+        reference_ids=["base-a", "base-b"],
+    )
+    result = evaluate_trend(trend_path, policy=FilesystemPolicy(tmp_path))
+    series = _series_result(result, "height")
+
+    assert series["baseline"]["status"] == "not-evaluated"
+    assert "reference period contains missing/not-evaluated" in str(
+        series["baseline"]["reason"]
+    )
+    assert "not-applicable" in str(series["baseline"]["reason"])
+    monitor = _obs_result(series, "monitor")
+    assert monitor["status"] == "not-evaluated"
+    assert monitor["value"] is None
+    assert "not-applicable" in str(monitor["reason"])
+    assert monitor["provenance"]["measurement"]["chromatogram"]["kind"] == (
+        "temperature"
+    )
+    assert monitor["acceptance"]["verdict"] == "not-evaluated"
+    assert all(
+        rule["status"] in {"not-evaluated", "not-requested"}
+        for rule in monitor["rules"]
+    )
 
 
 def test_failed_sequence_in_reference_period_is_reported_as_missing(

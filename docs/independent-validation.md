@@ -13,11 +13,12 @@ caller's trace remains `not-evaluated`.
 | Item | Value |
 |---|---|
 | Baseline commit | `f5e0f5ecac1bab8cea1e6e772d28a364752dc779` (`origin/main`, short `f5e0f5e`) |
-| Branch | `review/comprehensive-scientific-2026-12-24` (draft PR #9, based on the baseline above) |
-| Candidate commit | `git rev-parse HEAD` for the commit containing this note; measurement code was last changed at `ad2191fd2098e902abb0eaff2870a223ca55cab4` (`ad2191f`) and later commits are documentation-only. External experimental qualification is recorded at `ad2191f` in `notes/experimental-qualification.md` and `notes/experimental-longitudinal-qualification.md`. |
+| Branch | `review/comprehensive-scientific-2026-12-24`, merged to `main` in PR #9 at `4205be873d49bd521765609c45b71db9e8cdf1d7`; the merged tree is byte-identical to reviewed head `167ce6ad38f637955bdddcf92f4a155c0826e51f` |
+| Candidate commit | `git rev-parse HEAD` for the commit containing this note; measurement and geometry code was last changed at `ad2191fd2098e902abb0eaff2870a223ca55cab4` (`ad2191f`). Later commits reconciled the merged status, ignored local worktrees, extended mzML chromatogram-type classification to additional PSI-MS terms, retained source CV references, and added fail-closed peak-measurement eligibility/refusal and downstream provenance without changing the metric equations. External experimental qualification is recorded at `ad2191f` in `notes/experimental-qualification.md` and `notes/experimental-longitudinal-qualification.md`; it was not rerun for these increments. |
 | Synthetic suite | `tests/independent/` — `reference.py`, `test_synthetic_reference.py`, `test_robustness.py`, `test_mcp_interface.py` |
 | Baseline gate | Prior qualification history; baseline SHA `f5e0f5e` |
 | Candidate gate | `make check` at `dda2f9a`: Ruff format 82 files already formatted; Ruff passed; mypy 58 source files passed; basedpyright 0 errors/warnings/notes; pytest `400 passed in 19.95s`; independent suite `58 passed in 3.49s` |
+| Post-merge PSI-MS increment gate | `make check` on `feat/psi-ms-chromatogram-types` at the commit containing this note: Ruff format 82 files already formatted; Ruff passed; mypy 58 source files passed; basedpyright 0 errors/warnings/notes; pytest `446 passed in 23.35s` |
 | Package build/install | `uv build --out-dir ...` built sdist and wheel from `dda2f9a`; wheel installed in a fresh isolated Python 3.13.18 environment and imported as version `0.0.1` from `site-packages`; wheel carries `chromamcp` including `py.typed`, `LICENSE`, and no tests |
 | Dependency audit | `uv audit`: no known vulnerabilities or adverse project statuses in 55 packages; GitHub Dependabot reports the merged `opentelemetry-api` medium alert as fixed |
 
@@ -160,6 +161,46 @@ ad hoc release tooling and are not committed.
   TIC/BPC/XIC matched direct expectations and independent
   trapezoid-minus-baseline integrals. Refusals, deterministic repeat and handle
   release lifecycle passed.
+
+## Post-merge PSI-MS increment checks (2026-12-28)
+
+These checks ran against candidate commit
+`c6c17b81a42380d989a05129fa103d1beff33d37` on `feat/psi-ms-chromatogram-types`;
+scripts were ad hoc release tooling and are not committed.
+
+- **Targeted differential against `ad2191f`** (whose `src` and `tests` trees are
+  identical to merged `main` at `4205be8`): separate stdio servers ran the same
+  synthetic eligible-TIC workflow (`load_chromatogram`,
+  `summarise_chromatogram`, `integrate_peaks`, `compute_suitability`,
+  `assess_sequence`, `trend_qc`, `release_reference`). After removing additive
+  metadata keys (`reader_scope`, `chromatogram_type_terms`,
+  `measurement_eligibility`, `chromatogram_kind`, `chromatogram`, `scope`) and
+  the `event.timestamp_utc` run-time field, every pre-existing response field
+  was identical, including all measured values. Absorption moved from `other`
+  to `absorption` (`eligible`) with unchanged measurements; pressure moved from
+  `other` to `pressure` (`not-applicable`) and unlisted stayed `other`
+  (`not-evaluated`); both remained loadable and summarisable, and peak
+  integration on pressure and unlisted channels — which had been allowed at
+  `ad2191f` — is now refused with the recorded reason. Candidate additive
+  metadata was present in load, integration, suitability, sequence and trend
+  evidence.
+- **Clean-clone gate**: `make check` in a fresh clone of `c6c17b8` gave Ruff
+  format 82 files already formatted, Ruff check passed, mypy 58 source files,
+  basedpyright 0 errors/warnings/notes, and `446 passed in 22.60s`.
+- **Fresh wheel and isolated stdio**: `uv build --out-dir` from the clean clone
+  produced `chromamcp-0.0.1-py3-none-any.whl`; installing it into a fresh
+  Python 3.13.18 environment imported `0.0.1` from `site-packages`. Over real
+  stdio JSON-RPC all seven tools were listed; an eligible TIC workflow returned
+  retained `cv_ref` term metadata, eligibility, units, measured peaks, the
+  suitability panel and sequence/trend provenance; refusals covered a released
+  handle, a recognized pressure channel, an unlisted type, a vendor `.raw`
+  input, a path outside `CHROMAMCP_ALLOWED_ROOT` and an out-of-range channel.
+  A second isolated environment with released `msmcp==1.1.0` reconstructed
+  TIC/BPC/XIC channels over stdio with `reconstructed_from_spectra` origin,
+  empty `chromatogram_type_terms`, `eligible` status and `unknown` intensity.
+- **Not repeated**: the external experimental qualification recorded at
+  `ad2191f` was not rerun; the differential above and the unchanged metric
+  modules are the basis for treating those results as still applicable.
 
 ## Demonstrated defects and candidate remediation
 

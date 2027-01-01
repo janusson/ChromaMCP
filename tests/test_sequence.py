@@ -18,7 +18,13 @@ from chromamcp.errors import (
 )
 from chromamcp.security import FilesystemPolicy
 from chromamcp.sequence import evaluate_sequence, load_sequence, parse_sequence
-from tests.test_io_mzml import _ACC_TIC, _chromatogram, _document, _write
+from tests.test_io_mzml import (
+    _ACC_TEMPERATURE,
+    _ACC_TIC,
+    _chromatogram,
+    _document,
+    _write,
+)
 from tests.test_server import _payload, _text, _Wire
 
 TIME = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
@@ -42,6 +48,8 @@ def _write_source(
     main_height: float = 1.0,
     impurity_height: float = 0.0,
     chromatogram_id: str = "tic",
+    kind_accession: str = _ACC_TIC,
+    kind_name: str = "total ion current chromatogram",
     intensity_unit: tuple[str, str] | None = None,
     blank_values: dict[int, float] | None = None,
 ) -> Path:
@@ -53,8 +61,8 @@ def _write_source(
         [
             _chromatogram(
                 chromatogram_id,
-                kind_accession=_ACC_TIC,
-                kind_name="total ion current chromatogram",
+                kind_accession=kind_accession,
+                kind_name=kind_name,
                 time=time,
                 intensity=intensity,
                 intensity_unit=intensity_unit,
@@ -570,6 +578,93 @@ def test_missing_optional_and_ambiguous_measurements_are_explicit(
     sn_rows = _find_rows(result, metric_id="signal_to_noise")
     assert sn_rows and all(row["verdict"] == "not-evaluated" for row in sn_rows)
     assert any("blank_window is not supplied" in str(row["reason"]) for row in sn_rows)
+
+
+def test_ineligible_channel_measurements_are_not_evaluated_with_channel_metadata(
+    tmp_path: Path,
+) -> None:
+    _write_source(
+        tmp_path,
+        "oven.mzML",
+        main_height=1.0,
+        chromatogram_id="oven",
+        kind_accession=_ACC_TEMPERATURE,
+        kind_name="temperature chromatogram",
+    )
+    criteria_path = _write_criteria(
+        tmp_path,
+        "SEQ-CRIT",
+        [
+            {"metric": "plate_number", "operator": ">=", "value": 0.0},
+            {"metric": "rsd_replicates", "operator": "<=", "value": 5.0, "n": 2},
+        ],
+    )
+    sequence_path = _write_sequence(
+        tmp_path,
+        [
+            _injection(
+                "oven-1",
+                1,
+                "oven.mzML",
+                chromatogram="oven",
+                peaks={"main": {"left_index": 1, "right_index": 3}},
+            ),
+            _injection(
+                "oven-2",
+                2,
+                "oven.mzML",
+                chromatogram="oven",
+                peaks={"main": {"left_index": 1, "right_index": 3}},
+            ),
+        ],
+        replicate_statistics=[
+            {"replicate_group": "G1", "peak": "main", "measurements": ["peak_area"]}
+        ],
+    )
+    result = evaluate_sequence(
+        sequence_path, criteria_path, policy=FilesystemPolicy(tmp_path)
+    )
+
+    for row in result["injections"]:
+        assert row["status"] == "incomplete"
+        assert "not-applicable" in str(row["reason"])
+        assert "not a chromatographic detector response" in str(row["reason"])
+        assert row["chromatogram"]["kind"] == "temperature"
+        assert row["chromatogram"]["chromatogram_type_terms"] == [
+            {
+                "accession": _ACC_TEMPERATURE,
+                "name": "temperature chromatogram",
+                "cv_ref": "MS",
+            }
+        ]
+        assert row["chromatogram"]["measurement_eligibility"]["status"] == (
+            "not-applicable"
+        )
+        assert row["peaks"]["main"]["status"] == "not-evaluated"
+        assert row["peaks"]["main"]["chromatogram"] == row["chromatogram"]
+        assert row["peaks"]["main"]["measurements"] == {}
+
+    plate_rows = _find_rows(result, metric_id="plate_number")
+    assert len(plate_rows) == 2
+    assert all(row["verdict"] == "not-evaluated" for row in plate_rows)
+    assert all(row["observed_value"] is None for row in plate_rows)
+    assert all("not-applicable" in str(row["reason"]) for row in plate_rows)
+    assert all(
+        row["provenance"]["chromatogram"]["kind"] == "temperature" for row in plate_rows
+    )
+
+    rsd_rows = _find_rows(result, metric_id="rsd_replicates")
+    assert len(rsd_rows) == 1
+    assert rsd_rows[0]["verdict"] == "not-evaluated"
+    assert rsd_rows[0]["observed_value"] is None
+    statistic = result["replicate_statistics"][0]
+    assert statistic["status"] == "not-evaluated"
+    assert statistic["n_values"] == 0
+    assert statistic["provenance"]["injections"][0]["chromatogram"]["kind"] == (
+        "temperature"
+    )
+    assert result["summary"]["injections_complete"] == 0
+    assert result["summary"]["injections_incomplete"] == 2
 
 
 def test_explicit_blank_window_enables_signal_to_noise_and_invalid_windows_refuse(

@@ -316,6 +316,9 @@ def test_reconstructed_channels_match_stored_channels_and_record_provenance(
         assert stored_channel.backend == "chromamcp.io.mzml"
         assert stored_channel.extraction_parameters is None
         assert reconstructed.origin == ORIGIN_RECONSTRUCTED
+        assert stored_channel.measurement_eligibility.status == "eligible"
+        assert reconstructed.measurement_eligibility.status == "eligible"
+        assert reconstructed.chromatogram_type_terms == ()
         assert reconstructed.backend == BACKEND_NAME
         assert reconstructed.backend_version == metadata.version("msmcp")
         assert reconstructed.extraction_parameters is not None

@@ -24,7 +24,14 @@ import pytest
 
 from chromamcp.security import ENV_ALLOWED_ROOT
 from tests.independent import reference as ref
-from tests.test_io_mzml import _ACC_TIC, _chromatogram, _document, _write
+from tests.test_io_mzml import (
+    _ACC_ABSORPTION,
+    _ACC_TEMPERATURE,
+    _ACC_TIC,
+    _chromatogram,
+    _document,
+    _write,
+)
 
 _TOOLS = [
     "assess_sequence",
@@ -348,6 +355,134 @@ def test_single_gaussian_round_trip_units_values_and_reproducibility(
         not_evaluated
     )
     assert loaded["provenance"]["measurement_uncertainty"] == "not-evaluated"
+
+
+def test_non_ms_absorption_chromatogram_workflow_uses_retained_type_and_units(
+    tmp_path: Path,
+) -> None:
+    center, sigma, height = 1.0037, 0.05, 1.2
+    time = ref.irregular_grid(0.6, 1.4, 0.002)
+    intensity = ref.gaussian_profile(time, center=center, sigma=sigma, height=height)
+    document = _document(
+        [
+            _chromatogram(
+                "uv_230",
+                kind_accession=_ACC_ABSORPTION,
+                kind_name="absorption chromatogram",
+                time=time.tolist(),
+                intensity=intensity.tolist(),
+                intensity_unit=("UO:0000269", "absorbance unit"),
+            )
+        ]
+    )
+    path = _write(tmp_path, document, "absorbance.mzML")
+    left_index, right_index = 0, int(time.size) - 1
+
+    with _server(tmp_path) as server:
+        loaded = _payload(server.call("load_chromatogram", {"path": str(path)}))
+        assert loaded["channels"][0]["kind"] == "absorption"
+        assert loaded["channels"][0]["chromatogram_type_terms"] == [
+            {
+                "accession": _ACC_ABSORPTION,
+                "name": "absorption chromatogram",
+                "cv_ref": "MS",
+            }
+        ]
+        assert loaded["channels"][0]["measurement_eligibility"]["status"] == "eligible"
+        axes = loaded["channels"][0]["axes"]
+        assert axes["intensity"]["unit"] == "absorbance unit"
+        assert axes["intensity"]["source_unit"]["accession"] == "UO:0000269"
+
+        peaks = _payload(
+            server.call(
+                "integrate_peaks",
+                {
+                    "reference": str(loaded["reference"]),
+                    "channel": 0,
+                    "windows": [[left_index, right_index]],
+                },
+            )
+        )
+        panel = _payload(
+            server.call(
+                "compute_suitability",
+                {"peaks": str(peaks["reference"])},
+            )
+        )
+
+    row = peaks["peaks"][0]
+    assert row["measurements"]["height"]["unit"] == "absorbance unit"
+    assert row["measurements"]["area"]["unit"] == "absorbance unit·min"
+    max_step = float(
+        max(time[index + 1] - time[index] for index in range(time.size - 1))
+    )
+    ratio = max_step / sigma
+    height_tolerance = 0.05 * ratio * ratio
+    assert row["measurements"]["height"]["value"] == pytest.approx(
+        height, rel=height_tolerance
+    )
+    expected_area = ref.gaussian_area(
+        float(time[0]),
+        float(time[-1]),
+        center=center,
+        sigma=sigma,
+        height=height,
+    )
+    gamma_bound = (float(time[-1] - time[0]) * max_step * max_step / 12.0) * (
+        height / (sigma * sigma)
+    )
+    assert abs(row["measurements"]["area"]["value"] - expected_area) <= gamma_bound
+    metrics = {metric["metric_id"] for metric in panel["metrics"]}
+    assert {"plate_number", "symmetry_factor", "peak_height", "peak_area"} <= metrics
+    assert panel["chromatogram_kind"] == "absorption"
+    assert panel["measurement_eligibility"]["status"] == "eligible"
+
+
+def test_ancillary_temperature_channel_is_not_a_chromatographic_peak_workflow(
+    tmp_path: Path,
+) -> None:
+    time = [0.0, 0.5, 1.0]
+    intensity = [40.0, 42.0, 41.0]
+    document = _document(
+        [
+            _chromatogram(
+                "oven",
+                kind_accession=_ACC_TEMPERATURE,
+                kind_name="temperature chromatogram",
+                time=time,
+                intensity=intensity,
+            )
+        ]
+    )
+    path = _write(tmp_path, document, "temperature.mzML")
+
+    with _server(tmp_path) as server:
+        loaded = _payload(server.call("load_chromatogram", {"path": str(path)}))
+        channel = loaded["channels"][0]
+        assert channel["kind"] == "temperature"
+        assert channel["measurement_eligibility"]["status"] == "not-applicable"
+
+        summary = _payload(
+            server.call(
+                "summarise_chromatogram",
+                {"reference": str(loaded["reference"])},
+            )
+        )
+        assert summary["n_channels"] == 1
+        assert summary["n_points_total"] == 3
+
+        refused = server.call(
+            "integrate_peaks",
+            {
+                "reference": str(loaded["reference"]),
+                "channel": 0,
+                "windows": [[0, 2]],
+            },
+        )
+        assert refused["isError"] is True
+        reason = _text(refused)
+        assert "not-applicable" in reason
+        assert "not a chromatographic detector response" in reason
 
 
 def test_two_peak_panel_resolution_selectivity_and_handle_refusal(

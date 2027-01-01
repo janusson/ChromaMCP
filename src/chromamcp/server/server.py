@@ -216,11 +216,32 @@ def _axes(chromatogram: Chromatogram) -> dict[str, object]:
     }
 
 
+def _type_terms(chromatogram: Chromatogram) -> list[dict[str, object]]:
+    return [
+        {
+            "accession": term.accession,
+            "name": term.name,
+            "cv_ref": term.cv_ref,
+        }
+        for term in chromatogram.chromatogram_type_terms
+    ]
+
+
+def _channel_type_metadata(chromatogram: Chromatogram) -> dict[str, object]:
+    return {
+        "chromatogram_kind": chromatogram.kind.value,
+        "chromatogram_type_terms": _type_terms(chromatogram),
+        "measurement_eligibility": chromatogram.measurement_eligibility.as_dict(),
+    }
+
+
 def _channel(index: int, chromatogram: Chromatogram) -> dict[str, object]:
     return {
         "index": index,
         "id": chromatogram.id,
         "kind": chromatogram.kind.value,
+        "chromatogram_type_terms": _type_terms(chromatogram),
+        "measurement_eligibility": chromatogram.measurement_eligibility.as_dict(),
         "n_points": chromatogram.n_points,
         "origin": chromatogram.origin,
         "backend": {
@@ -679,6 +700,12 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
                 f"{len(chromatograms)} channel(s)."
             )
         chromatogram = chromatograms[channel]
+        eligibility = chromatogram.measurement_eligibility
+        if not eligibility.eligible:
+            raise ToolError(
+                f"channel {channel} ({chromatogram.id!r}) is {eligibility.status} "
+                f"for chromatographic peak measurements: {eligibility.reason}"
+            )
         time, intensity = chromatogram.time, chromatogram.intensity
         checked_windows: list[tuple[int, int]] = []
         for index, window in enumerate(windows):
@@ -730,6 +757,7 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
                 "sha256": payload["sha256"],
                 "reader": payload.get("reader", "chromamcp.io.mzml"),
                 "reconstruction": payload.get("reconstruction"),
+                **_channel_type_metadata(chromatogram),
             },
             key=_content_key(
                 "peaks",
@@ -747,6 +775,7 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
             "baseline_rule": BaselineRule.LINEAR.value,
             "windows": windows,
             "peaks": rows,
+            **_channel_type_metadata(chromatogram),
             "provenance": _provenance(
                 payload["source"],
                 payload["sha256"],
@@ -853,6 +882,9 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
             "schema_version": EVIDENCE_SCHEMA_VERSION,
             "peaks": peaks,
             "n_peaks": len(rows),
+            "chromatogram_kind": payload.get("chromatogram_kind"),
+            "chromatogram_type_terms": payload.get("chromatogram_type_terms", []),
+            "measurement_eligibility": payload.get("measurement_eligibility"),
             "metrics": metrics,
             "not_evaluated": not_evaluated,
             "provenance": _provenance(

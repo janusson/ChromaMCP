@@ -52,6 +52,13 @@ replicate_statistics:
 - `source` and `chromatogram` identify the file and channel read through the
   existing ChromaMCP mzML ingestion layer. Relative sources resolve against the
   sequence file directory and must stay inside `CHROMAMCP_ALLOWED_ROOT`.
+- The resolved channel's kind, retained chromatogram type terms and
+  `measurement_eligibility` are recorded in the injection and peak provenance.
+  Only channels with `measurement_eligibility.status == "eligible"` are measured.
+  A recognized ancillary temperature, pressure or flow-rate trace
+  (`not-applicable`) or an unrecognized `other` channel (`not-evaluated`) leaves
+  all named peak measurements, dependent criteria and replicate statistics
+  `not-evaluated` with the channel reason; no numeric result is substituted.
 - `replicate_group` is required for every injection and is never inferred.
 - `void_time_min` is optional and explicit; it is never inferred.
 - `blank_window` is an optional explicit `[left_index, right_index]` pair (or a

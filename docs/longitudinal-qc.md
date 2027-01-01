@@ -152,7 +152,11 @@ The evidence block carries `provenance.statistical_limitations`:
 - Missing injections, missing peak assignments, unavailable measurements and
   non-finite values are reported as `not-evaluated` with the underlying reason.
   A missing observation is not interpolated, dropped or substituted; it also
-  breaks a run and is excluded from later drift-slope inputs.
+  breaks a run and is excluded from later drift-slope inputs. Channel
+  `measurement_eligibility` is enforced in the referenced sequence assessment,
+  so an ineligible ancillary or unknown channel propagates as `not-evaluated`
+  into the series baseline, control rules and acceptance outcomes; its channel
+  kind, type terms and eligibility remain in the point provenance.
 - Every observation carries explicit `conditions` (`instrument`, `column`,
   `method`). A change relative to the reference baseline is recorded as a
   `condition_change` block naming changed fields and reference/observed values;

@@ -1,4 +1,5 @@
-"""ChromaMCP — an MCP server for the chromatography half of LC-MS and GC-MS methods.
+"""ChromaMCP — an MCP server for analytical chromatography, including LC-MS, GC-MS
+and non-MS detector channels stored in mzML.
 
 The package holds the mzML reader (``io``), the peak geometry (``geometry``), the
 system-suitability panel (``metrics``), the criteria-file contract (``criteria``), the

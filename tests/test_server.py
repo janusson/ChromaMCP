@@ -23,7 +23,16 @@ import pytest
 from chromamcp.errors import ReferenceError
 from chromamcp.security import ENV_ALLOWED_ROOT
 from chromamcp.server import ReferenceStore
-from tests.test_io_mzml import _ACC_TIC, _chromatogram, _document, _write
+from tests.test_io_mzml import (
+    _ACC_ABSORPTION,
+    _ACC_FLOW_RATE,
+    _ACC_PRESSURE,
+    _ACC_TEMPERATURE,
+    _ACC_TIC,
+    _chromatogram,
+    _document,
+    _write,
+)
 
 _REF = "ptr:chrom:"
 _TOOLS = [
@@ -233,6 +242,176 @@ def test_load_summarise_release_round_trip(wire: _Wire, tmp_path: Path) -> None:
 
     after = wire.call("summarise_chromatogram", {"reference": reference})
     assert after["isError"] is True
+
+
+def test_absorption_chromatogram_type_units_and_measurements_cross_the_wire(
+    wire: _Wire, tmp_path: Path
+) -> None:
+    time = [0.0, 0.5, 1.0]
+    intensity = [0.2, 1.2, 0.2]
+    doc = _document(
+        [
+            _chromatogram(
+                "uv_230",
+                kind_accession=_ACC_ABSORPTION,
+                kind_name="absorption chromatogram",
+                time=time,
+                intensity=intensity,
+                intensity_unit=("UO:0000269", "absorbance unit"),
+            )
+        ]
+    )
+    path = _write(tmp_path, doc, "absorbance.mzML")
+
+    loaded = _payload(wire.call("load_chromatogram", {"path": str(path)}))
+    channel = loaded["channels"][0]
+    assert channel["id"] == "uv_230"
+    assert channel["kind"] == "absorption"
+    assert channel["chromatogram_type_terms"] == [
+        {
+            "accession": _ACC_ABSORPTION,
+            "name": "absorption chromatogram",
+            "cv_ref": "MS",
+        }
+    ]
+    assert channel["measurement_eligibility"]["status"] == "eligible"
+    assert channel["measurement_eligibility"]["reason"] is None
+    assert "not detector linearity" in channel["measurement_eligibility"]["scope"]
+    assert channel["axes"]["intensity"]["unit"] == "absorbance unit"
+    assert channel["axes"]["intensity"]["source_unit"]["accession"] == "UO:0000269"
+
+    summary = _payload(
+        wire.call(
+            "summarise_chromatogram",
+            {"reference": str(loaded["reference"])},
+        )
+    )
+    assert (
+        summary["channels"][0]["chromatogram_type_terms"]
+        == (channel["chromatogram_type_terms"])
+    )
+
+    peaks = _payload(
+        wire.call(
+            "integrate_peaks",
+            {
+                "reference": str(loaded["reference"]),
+                "channel": 0,
+                "windows": [[0, 2]],
+            },
+        )
+    )
+    assert peaks["chromatogram_kind"] == "absorption"
+    assert peaks["chromatogram_type_terms"] == channel["chromatogram_type_terms"]
+    assert peaks["measurement_eligibility"] == channel["measurement_eligibility"]
+    row = peaks["peaks"][0]
+    assert row["intensity_unit"] == "absorbance unit"
+    assert row["apex"]["height"] == pytest.approx(1.0)
+    assert row["measurements"]["height"]["value"] == pytest.approx(1.0)
+    assert row["measurements"]["height"]["unit"] == "absorbance unit"
+    assert row["measurements"]["area"]["value"] == pytest.approx(0.5)
+    assert row["measurements"]["area"]["unit"] == "absorbance unit·min"
+
+
+@pytest.mark.parametrize(
+    ("accession", "name", "kind"),
+    [
+        (_ACC_TEMPERATURE, "temperature chromatogram", "temperature"),
+        (_ACC_PRESSURE, "pressure chromatogram", "pressure"),
+        (_ACC_FLOW_RATE, "flow rate chromatogram", "flow_rate"),
+    ],
+)
+def test_ancillary_channels_are_summarised_but_peak_integration_is_refused(
+    wire: _Wire,
+    tmp_path: Path,
+    accession: str,
+    name: str,
+    kind: str,
+) -> None:
+    doc = _document(
+        [
+            _chromatogram(
+                "sensor",
+                kind_accession=accession,
+                kind_name=name,
+                time=[0.0, 0.5, 1.0],
+                intensity=[1.0, 2.0, 1.0],
+            )
+        ]
+    )
+    path = _write(tmp_path, doc, f"{kind}.mzML")
+
+    loaded = _payload(wire.call("load_chromatogram", {"path": str(path)}))
+    channel = loaded["channels"][0]
+    assert channel["kind"] == kind
+    assert channel["chromatogram_type_terms"] == [
+        {"accession": accession, "name": name, "cv_ref": "MS"}
+    ]
+    assert channel["measurement_eligibility"]["status"] == "not-applicable"
+    assert "ancillary system trace" in channel["measurement_eligibility"]["reason"]
+    assert (
+        "not a chromatographic detector response"
+        in (channel["measurement_eligibility"]["reason"])
+    )
+
+    summary = _payload(
+        wire.call("summarise_chromatogram", {"reference": str(loaded["reference"])})
+    )
+    assert summary["n_channels"] == 1
+    assert summary["channels"][0]["measurement_eligibility"]["status"] == (
+        "not-applicable"
+    )
+
+    refused = wire.call(
+        "integrate_peaks",
+        {
+            "reference": str(loaded["reference"]),
+            "channel": 0,
+            "windows": [[0, 2]],
+        },
+    )
+    assert refused["isError"] is True
+    message = _text(refused)
+    assert "not-applicable" in message
+    assert "not a chromatographic detector response" in message
+
+
+def test_unlisted_channel_loads_but_peak_integration_is_not_evaluated(
+    wire: _Wire, tmp_path: Path
+) -> None:
+    doc = _document(
+        [
+            _chromatogram(
+                "custom",
+                kind_accession="MS:9999999",
+                kind_name="unlisted chromatogram term",
+                time=[0.0, 0.5, 1.0],
+                intensity=[1.0, 2.0, 1.0],
+            )
+        ]
+    )
+    path = _write(tmp_path, doc, "unlisted.mzML")
+
+    loaded = _payload(wire.call("load_chromatogram", {"path": str(path)}))
+    channel = loaded["channels"][0]
+    assert channel["kind"] == "other"
+    assert channel["chromatogram_type_terms"] == []
+    assert channel["measurement_eligibility"]["status"] == "not-evaluated"
+    assert (
+        "no recognized PSI-MS chromatogram type term"
+        in (channel["measurement_eligibility"]["reason"])
+    )
+
+    refused = wire.call(
+        "integrate_peaks",
+        {
+            "reference": str(loaded["reference"]),
+            "channel": 0,
+            "windows": [[0, 2]],
+        },
+    )
+    assert refused["isError"] is True
+    assert "no recognized PSI-MS chromatogram type term" in _text(refused)
 
 
 def test_a_100k_point_chromatogram_round_trips_as_a_handle(

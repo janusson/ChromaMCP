@@ -222,5 +222,8 @@ __marimo__/
 # Repomix (AI code-pack output; regenerate with `uvx repomix`)
 repomix-output.xml
 
+# Local Git worktree checkouts
+.worktrees/
+
 # macOS
 .DS_Store
