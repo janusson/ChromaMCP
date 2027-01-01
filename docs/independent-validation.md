@@ -321,6 +321,66 @@ scripts were ad hoc release tooling and are not committed.
   isolated wheel build/install and external experimental qualification were not
   rerun; no hosted CI was dispatched.
 
+## Reconstructed response-budget fix receipt for `f2271a8` (2027-01-01)
+
+- **Baseline**: reconstructed synthetic `.mzML` fixture with three channels
+  (TIC, BPC, targeted XIC), Unicode metadata and a 254-character nested Unicode
+  source path, driven over the real stdio JSON-RPC client. At `f8a03a0`,
+  `load_chromatogram` content text measured 4,647 characters and the raw wire
+  frame 5,157 characters; `summarise_chromatogram` measured 4,537 characters
+  text and 5,035 characters raw frame. (The earlier receipt's 4,498/5,008 was
+  the same fixture on a shorter temporary path.) The prior `5e5b766` change
+  compacted stored responses but left this reconstructed response over the
+  4,000-character budget.
+- **Candidate**: `f2271a87fa6a160ee89eb68ad21308bf704b2f51` on the existing
+  `docs/closeout-0a7ecf3-receipt` worktree branch, with no new branch, merge,
+  tag, push or hosted dispatch. Reconstructed responses keep source SHA-256,
+  source path, backend name/version, extraction parameters, acquisition
+  histograms, completeness limits, missing observations, adapter warnings,
+  `mzml_container`, source time-unit and intensity-unit metadata,
+  channel origins, eligibility and refusal semantics. Only repeated metadata
+  is compacted: the duplicate `backend` in the reconstruction block is dropped
+  in favour of the top-level `backend`; extraction fields already published in
+  `provenance.axes` (`source_time_unit_accession`, `source_time_unit_name`,
+  `time_conversion_factor_to_min`, `intensity_units`), `completeness`
+  (`max_spectra`, `resource_limit_counts`) or `mzml_container` are recorded
+  once; `retention_time_units` is omitted because coverage keys already carry
+  `_min`; selected acquisition counters are omitted only when equal to their
+  full counts; `selected_ms_level` and `spectrum_counts_by_ms_level` are
+  omitted only when equal to or derivable from the recorded extraction
+  `ms_level` and `scanned_spectra`; `reader_scope` and `measurement_scope`
+  wording is condensed with every caveat and required omission term retained;
+  `provenance.operation` records the tool identity while reconstruction
+  parameters remain once in the top-level `reconstruction` block. Scientific
+  metrics, eligibility rules, refusals and resource limits are unchanged.
+- **Measured after fix (same fixture)**: on the 254-character path,
+  `load_chromatogram` content text measured 3,418 characters and raw wire frame
+  3,836 characters; `summarise_chromatogram` measured 3,464 characters text and
+  3,886 characters raw frame. On a 201-character path the same fixture measured
+  3,365/3,783 (load) and 3,411/3,833 (summary). Content text and raw frames
+  remain exact compact JSON serializations of one text block with no
+  `structuredContent`.
+- **Regression tests**:
+  `tests/test_interop_msmcp.py::test_reconstructed_multichannel_wire_payload_stays_within_the_response_budget`
+  drives the real stdio server on the long Unicode path, asserts exact compact
+  content and raw-frame serialization, absence of `structuredContent`, both
+  text and raw-frame bounds `< 4000`, source SHA/path, three reconstructed
+  channels, axis-unit resolution, reconstruction provenance and summary
+  equality. `tests/test_interop_msmcp.py::test_compact_reconstruction_keeps_non_derivable_acquisition_fields`
+  asserts that non-derivable ms-level histograms and differing selected levels
+  remain recorded. The existing stored multi-channel and 100k-point bound tests
+  remain unchanged.
+- **Gate**: `make check` at `f2271a8` (macOS, Python 3.13.12, pytest 9.1.1):
+  Ruff format 85 files already formatted; Ruff check all checks passed; mypy
+  58 source files success; basedpyright 0 errors/warnings/notes; pytest
+  `450 passed in 24.21s`.
+- **Limitations and not run**: these are synthetic fixtures; the bound was
+  checked on the named 201- and 254-character paths, and a longer resolved
+  source path still adds its own length to the payload. The isolated wheel
+  build/install, external experimental qualification and GUI clients were not
+  rerun; no hosted CI was dispatched. Deterministic evidence continues to
+  exclude the `event` timestamp.
+
 ## Demonstrated defects and candidate remediation
 
 Each row records a defect reproduced on the named baseline before its minimal
