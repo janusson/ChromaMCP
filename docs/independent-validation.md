@@ -273,6 +273,54 @@ scripts were ad hoc release tooling and are not committed.
   rerun, no MSMCP adapter environment was recreated, no GUI client was
   exercised, and no regulated or method-performance qualification is claimed.
 
+## Response-budget fix receipt for `5e5b766` (2027-01-01)
+
+- **Baseline**: `main` at `14b49a8` had successful hosted CI run
+  `53193116595`; the checkout's `main` had fast-forwarded to PR #14 merge
+  `0a7ecf39d5d9bced4442e01e01d8e7937697187f`, which contains `14b49a8`.
+  Baseline reproduction used a 200-character nested Unicode synthetic path
+  (`projects/2027/01-月/study-稳定性-批次-αβγ/仪器-01/数据/reports/…`), five
+  100-point channels with Unicode ids, type-term names and intensity unit, over
+  the real stdio JSON-RPC client: `load_chromatogram` content text measured
+  11,299 characters and the raw wire frame 19,807 characters;
+  `summarise_chromatogram` measured 11,209 characters text and 19,615
+  characters raw frame. The earlier PR #14 change only bounded the single-channel
+  100k-point response.
+- **Candidate**: `5e5b766ed25c15e5d3c78676652b058825ba10bb` on the existing
+  `docs/closeout-0a7ecf3-receipt` worktree branch (no new branch, merge, tag,
+  push or hosted dispatch). Responses are now one compact UTF-8 JSON text
+  block in a `CallToolResult`; the SDK no longer pretty-prints `content` or
+  duplicates it in `structuredContent`. Repeated axis units are published once
+  in `provenance.axes` (`time` and `intensity` catalogs) with per-channel
+  `axes` indices and source `range`; `backend`, top-level `reconstruction` and
+  `measurement_scope` apply to every channel; channel `origin`, type terms and
+  eligibility status/reason remain per channel. `reader_scope` wording was
+  shortened with every caveat and required omission term preserved; scientific
+  metrics, eligibility rules, refusals and resource limits are unchanged.
+- **Measured after fix (same fixture)**: `load_chromatogram` content text 3,374
+  characters and raw wire frame 3,854 characters; `summarise_chromatogram`
+  content text 3,423 characters and raw frame 3,907 characters. A variant with
+  five distinct source time ranges measured 3,399/3,879 (load) and
+  3,461/3,945 (summary). Content text and raw frames are exact compact JSON
+  serializations of one text block with no `structuredContent`.
+- **Regression tests**: `tests/test_server.py::test_long_unicode_multichannel_wire_payload_stays_within_the_response_budget`
+  drives the real stdio server, asserts exact compact serialization of content
+  and frame for both load and summary, asserts the absence of
+  `structuredContent`, verifies source SHA/path, Unicode type terms, shared axis
+  resolution, and both text and raw-frame bounds `< 4000`. The existing
+  100k-point single-channel bound test remains unchanged.
+- **Gate**: `make check` at `5e5b766` (macOS, Python 3.13.12, pytest 9.1.1):
+  Ruff format 85 files already formatted; Ruff check all checks passed; mypy
+  58 source files success; basedpyright 0 errors/warnings/notes; pytest
+  `448 passed in 36.99s`.
+- **Limitations and not run**: reconstructed spectrum-derived responses remain
+  larger than 4,000 characters (measured 4,498 text / 5,008 raw on the synthetic
+  MSMCP fixture) because the reconstruction acquisition/completeness/warnings
+  block dominates; that was not the reproduced stored multi-channel defect and
+  no adapter provenance was removed to force that mode under the bound. The
+  isolated wheel build/install and external experimental qualification were not
+  rerun; no hosted CI was dispatched.
+
 ## Demonstrated defects and candidate remediation
 
 Each row records a defect reproduced on the named baseline before its minimal
