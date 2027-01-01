@@ -218,6 +218,61 @@ scripts were ad hoc release tooling and are not committed.
   covers completed `spectrumList` children being discarded while chromatogram
   channels and source-buffer identity are preserved.
 
+## Maintenance-ready closeout receipt for `0a7ecf3` (2027-01-01)
+
+- **Candidate**: `main` at
+  `0a7ecf39d5d9bced4442e01e01d8e7937697187f` (PR #14 merge), clean working
+  tree. Hosted CI run `53199010371` passed for this exact SHA (format, lint,
+  mypy, basedpyright, tests). The local `make check` receipt recorded above at
+  `36c8dd3` (`447 passed in 31.41s`) has a byte-identical `src/` and `tests/`
+  tree to the candidate; `36c8dd3..0a7ecf3` changes only `README.md` and
+  `docs/`. The response bound, streaming `spectrumList` pruning, fail-closed
+  measurement eligibility/refusal and downstream provenance metadata are
+  integrated in the candidate.
+- **Built artifacts from `git archive HEAD`**: `uv build --out-dir` built
+  `chromamcp-0.0.1-py3-none-any.whl` (SHA-256
+  `f87fc65de14e5efd7d21e936cb2e8b7bf6f24fc4821be204eb3f36f1c7c7eafb`) and
+  `chromamcp-0.0.1.tar.gz` (SHA-256
+  `b42582b4e1b30a513858bfd315f2581f67723f0b5039812c7f790f7d529045d4`). The
+  wheel carries `chromamcp/py.typed`, `LICENSE`, 32 entries and no tests.
+- **Isolated install**: fresh Python 3.13.18 venv installed the wheel and
+  imported `chromamcp 0.0.1` from `site-packages` with resolved `mcp==2.4.1`,
+  `numpy==2.6.0` and `pyyaml==6.0.5`.
+- **Stdio workflow**: over real newline-delimited stdio JSON-RPC all seven tools
+  and their required input-schema properties were present. A synthetic TIC
+  workflow returned measured height `10.0` and area `10.0` with formula ids and
+  channel eligibility/provenance, suitability metrics with
+  `verdict: not-evaluated` and `applied_bound: null`, replicate `%RSD`
+  `3.0348183410303564` matching the independent expression at relative
+  `<= 1e-12`, sequence criteria `pass` with criteria SHA-256 provenance, and a
+  trend series with reference mean `10.05`, sigma `0.08865248226950324`
+  (`0.1 / 1.128`), observation-4 OLS slope `0.040000000000000216` matching
+  `0.04` within `1e-10`, `in-control` status and recorded statistical
+  limitations. Two separate server processes returned byte-identical canonical
+  evidence for load, summary, integration and suitability after removing the
+  sibling `event` field.
+- **Response bound and streaming**: on a 205-character synthetic path the
+  100k-point `load_chromatogram` response text measured 2821 characters
+  (`< 4000`). Parsing an installed-wheel fixture with a two-child
+  `spectrumList` left zero spectrum children on the parsed root and preserved
+  the chromatogram intensity `[4.0, 5.0]`.
+- **Eligibility and refusals**: pressure loaded/summarised as `not-applicable`
+  and peak integration was refused with the ancillary-trace reason; unlisted
+  channel loaded/summarised as `not-evaluated` and integration was refused; a
+  vendor `.raw` file was refused with conversion guidance; a path outside
+  `CHROMAMCP_ALLOWED_ROOT`, an out-of-range channel, a missing trend file and a
+  released handle all returned explicit errors.
+- **Method and limits**: the workflow fixtures were synthetic and the check
+  script (SHA-256
+  `b1d9ca36adce7d934869444d233311e584f687881bba3480248cbd604d195b93`) is ad
+  hoc tooling outside `make check`; receipt JSON SHA-256 was
+  `0ab89a4068bea73f87e54955fc32f9cea308cc8b521687601ddb8e89e3ce4def`. The
+  isolated wheel install resolved newer dependency versions than `uv.lock`
+  (`mcp 2.3.0`, `numpy 2.5.4`, `pyyaml 6.0.3`). The full gate was not rerun
+  locally against `0a7ecf3`, the external experimental qualification was not
+  rerun, no MSMCP adapter environment was recreated, no GUI client was
+  exercised, and no regulated or method-performance qualification is claimed.
+
 ## Demonstrated defects and candidate remediation
 
 Each row records a defect reproduced on the named baseline before its minimal
