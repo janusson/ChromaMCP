@@ -119,9 +119,11 @@ preferred value. Additional non-time/intensity binary arrays are decoded for
 structural checks and are not exposed; their semantics are not interpreted.
 The official [HUPO-PSI indexed mzML schema](https://github.com/HUPO-PSI/mzML/blob/master/schema/schema_1.1/mzML1.1.1_idx.xsd)
 defines `indexedmzML` as a container for mzML plus index content. This reader
-refuses that wrapper and asks for plain mzML. It does not inspect spectra,
-MS-Numpress arrays, or detector, wavelength, polarity, isolation, and transition
-semantics, and it does not apply full schema or controlled-vocabulary checks.
+refuses that wrapper and asks for plain mzML. A `spectrumList`, when present, is
+parsed incrementally for well-formedness and its completed spectrum children are
+discarded rather than retained; spectra are not returned. MS-Numpress arrays,
+detector, wavelength, polarity, isolation, and transition semantics are not
+interpreted, and full schema or controlled-vocabulary checks are not applied.
 The `reader_scope` field returned by `load_chromatogram` and
 `summarise_chromatogram` repeats these main inclusions and omissions with each
 response.
