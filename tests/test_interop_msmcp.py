@@ -36,7 +36,7 @@ from chromamcp.io import (
 )
 from chromamcp.io.msmcp_adapter import BACKEND_NAME
 from chromamcp.security import FilesystemPolicy
-from tests.test_server import _payload, _text, _Wire
+from tests.test_server import _channel_axes, _payload, _text, _Wire
 
 NS = "http://psi.hupo.org/ms/mzml"
 TIMES_MIN = [0.0, 0.5, 1.0, 1.5]
@@ -624,9 +624,8 @@ def test_server_load_chromatogram_reconstruction_and_native_origin(
             "name": "chromamcp.io.mzml",
             "version": metadata.version("chromamcp"),
         }
+        assert native["reconstruction"] is None
         assert native["channels"][0]["origin"] == ORIGIN_STORED
-        assert native["channels"][0]["backend"] == native["backend"]
-        assert native["channels"][0]["extraction_parameters"] is None
 
         reconstructed = _payload(
             client.call(
@@ -643,6 +642,13 @@ def test_server_load_chromatogram_reconstruction_and_native_origin(
         assert reconstructed["backend"]["name"] == BACKEND_NAME
         assert reconstructed["backend"]["version"] == metadata.version("msmcp")
         assert reconstructed["reconstruction"]["origin"] == ORIGIN_RECONSTRUCTED
+        assert reconstructed["reconstruction"]["extraction_parameters"][
+            "targets_mz"
+        ] == [100.0]
+        assert (
+            reconstructed["reconstruction"]["extraction_parameters"]["tolerance_unit"]
+            == "Da"
+        )
         assert reconstructed["provenance"]["reader"] == BACKEND_NAME
         assert "native chromatogramList channels" in " ".join(
             reconstructed["reader_scope"]["omissions"]
@@ -656,15 +662,12 @@ def test_server_load_chromatogram_reconstruction_and_native_origin(
         )
         channels = reconstructed["channels"]
         assert [item["kind"] for item in channels] == ["tic", "bpc", "xic"]
-        for channel in channels:
+        for index, channel in enumerate(channels):
             assert channel["origin"] == ORIGIN_RECONSTRUCTED
-            assert channel["backend"]["name"] == BACKEND_NAME
-            assert channel["backend"]["version"] == metadata.version("msmcp")
-            assert channel["extraction_parameters"]["targets_mz"] == [100.0]
-            assert channel["extraction_parameters"]["tolerance_unit"] == "Da"
-            assert channel["axes"]["time"]["unit"] == "min"
-            assert channel["axes"]["time"]["source_unit"]["accession"] == ("UO:0000031")
-            assert channel["axes"]["intensity"]["unit"] == "unknown"
+            axes = _channel_axes(reconstructed, index)
+            assert axes["time"]["unit"] == "min"
+            assert axes["time"]["source_unit"]["accession"] == ("UO:0000031")
+            assert axes["intensity"]["unit"] == "unknown"
         summary = _payload(
             client.call(
                 "summarise_chromatogram",

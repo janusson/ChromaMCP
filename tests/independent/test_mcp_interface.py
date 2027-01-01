@@ -147,6 +147,17 @@ def _evidence_without_event(payload: Mapping[str, Any]) -> str:
     return json.dumps(record, sort_keys=True, separators=(",", ":"))
 
 
+def _channel_axes(payload: Mapping[str, Any], channel_index: int = 0) -> dict[str, Any]:
+    channel = payload["channels"][channel_index]
+    catalog = payload["provenance"]["axes"]
+    time_unit = catalog["time"][channel["axes"]["time"]]
+    intensity_unit = catalog["intensity"][channel["axes"]["intensity"]]
+    return {
+        "time": {**time_unit, "source_range": channel["axes"]["range"]},
+        "intensity": intensity_unit,
+    }
+
+
 def _single_gaussian_mzml(tmp_path: Path) -> tuple[Path, Any, Any]:
     time = ref.irregular_grid(0.6, 1.4, 0.002)
     intensity = ref.gaussian_profile(time, center=1.0037, sigma=0.05, height=1.2)
@@ -208,7 +219,7 @@ def test_single_gaussian_round_trip_units_values_and_reproducibility(
             assert "event" in loaded
             assert "timestamp_utc" not in loaded["provenance"]
             assert loaded["provenance"]["input_file"]["sha256"] == expected_sha
-            axes = loaded["channels"][0]["axes"]
+            axes = _channel_axes(loaded)
             assert axes["time"]["unit"] == "min"
             assert axes["time"]["conversion_factor_to_min"] == 1.0
             assert axes["time"]["source_unit"]["accession"] == "UO:0000031"
@@ -389,7 +400,7 @@ def test_non_ms_absorption_chromatogram_workflow_uses_retained_type_and_units(
             }
         ]
         assert loaded["channels"][0]["measurement_eligibility"]["status"] == "eligible"
-        axes = loaded["channels"][0]["axes"]
+        axes = _channel_axes(loaded)
         assert axes["intensity"]["unit"] == "absorbance unit"
         assert axes["intensity"]["source_unit"]["accession"] == "UO:0000269"
 
@@ -624,8 +635,8 @@ def test_nonfinite_time_endpoints_emit_valid_json_and_null_ranges(
         loaded_text = _text(loaded_result)
         json.loads(loaded_text, parse_constant=reject_constant)
         loaded = json.loads(loaded_text)
-        assert loaded["channels"][0]["axes"]["time"]["source_range"] is None
-        assert loaded["provenance"]["axes"][0]["time"]["source_range"] is None
+        assert loaded["channels"][0]["axes"]["range"] is None
+        assert _channel_axes(loaded)["time"]["source_range"] is None
 
         summary_result = server.call(
             "summarise_chromatogram",
@@ -636,7 +647,8 @@ def test_nonfinite_time_endpoints_emit_valid_json_and_null_ranges(
         json.loads(summary_text, parse_constant=reject_constant)
         summary = json.loads(summary_text)
         assert summary["time_min"] is None
-        assert summary["channels"][0]["axes"]["time"]["source_range"] is None
+        assert summary["channels"][0]["axes"]["range"] is None
+        assert _channel_axes(summary)["time"]["source_range"] is None
 
         peaks = server.call(
             "integrate_peaks",

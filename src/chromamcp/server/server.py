@@ -48,6 +48,7 @@ the chromatograms it returns describe the same bytes (W12).
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import math
 import sys
@@ -58,6 +59,7 @@ from typing import Literal
 import numpy as np
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import CallToolResult, TextContent
 from numpy.typing import NDArray
 
 from chromamcp import EVIDENCE_SCHEMA_VERSION, __version__
@@ -77,6 +79,7 @@ from chromamcp.io.msmcp_adapter import (
     reconstructed_reader_scope,
 )
 from chromamcp.io.mzml import (
+    MEASUREMENT_SCOPE,
     Chromatogram,
     read_chromatograms_with_source,
     reader_scope,
@@ -121,12 +124,26 @@ def _content_key(*parts: object) -> str:
     return hashlib.sha256(joined.encode("utf-8")).hexdigest()[:12]
 
 
+def _result(payload: dict[str, object]) -> CallToolResult:
+    """Serialise a response once as compact UTF-8 JSON in one text block.
+
+    The SDK otherwise pretty-prints a returned mapping into ``content`` and
+    repeats the same data in ``structuredContent``, doubling the wire payload.
+    Compact single-block serialization keeps the response bounded without
+    dropping the evidence fields (``AGENTS.md`` §1.7 keeps serialization
+    deterministic: insertion order, fixed separators, no clock inside
+    ``provenance``).
+    """
+    text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return CallToolResult(content=[TextContent(type="text", text=text)])
+
+
 def _provenance(
     source: str | None,
     sha256: str | None,
     *,
     operation: dict[str, object],
-    axes: list[dict[str, object]],
+    axes: object,
     reader: str = "chromamcp.io.mzml",
     reconstruction: dict[str, object] | None = None,
 ) -> dict[str, object]:
@@ -189,33 +206,83 @@ def _finite_endpoint_range(low: float, high: float) -> list[float] | None:
     return [low_value, high_value]
 
 
-def _axes(chromatogram: Chromatogram) -> dict[str, object]:
-    """Compact source-axis metadata; full source values stay with the handle."""
-    return {
-        "time": {
-            "unit": "min",
-            "unit_accession": "UO:0000031",
-            "source_unit": {
-                "accession": chromatogram.source_time_unit_accession,
-                "name": chromatogram.source_time_unit_name,
-                "cv_ref": chromatogram.source_time_unit_cv_ref,
-            },
-            "conversion_factor_to_min": chromatogram.time_conversion_factor,
-            "source_range": None
-            if not chromatogram.n_points
-            else _finite_endpoint_range(
-                chromatogram.source_time[0], chromatogram.source_time[-1]
-            ),
+def _axis_parts(
+    chromatogram: Chromatogram,
+) -> tuple[dict[str, object], dict[str, object]]:
+    """Time-unit and intensity-unit metadata, shared across channels."""
+    time_meta: dict[str, object] = {
+        "unit": "min",
+        "source_unit": {
+            "accession": chromatogram.source_time_unit_accession,
+            "name": chromatogram.source_time_unit_name,
+            "cv_ref": chromatogram.source_time_unit_cv_ref,
         },
-        "intensity": {
-            "unit": chromatogram.intensity_unit,
-            "source_unit": {
-                "accession": chromatogram.intensity_unit_accession,
-                "name": chromatogram.intensity_unit_name,
-                "cv_ref": chromatogram.intensity_unit_cv_ref,
-            },
+        "conversion_factor_to_min": chromatogram.time_conversion_factor,
+    }
+    intensity_meta: dict[str, object] = {
+        "unit": chromatogram.intensity_unit,
+        "source_unit": {
+            "accession": chromatogram.intensity_unit_accession,
+            "name": chromatogram.intensity_unit_name,
+            "cv_ref": chromatogram.intensity_unit_cv_ref,
         },
     }
+    return time_meta, intensity_meta
+
+
+def _source_range(chromatogram: Chromatogram) -> list[float] | None:
+    if not chromatogram.n_points:
+        return None
+    return _finite_endpoint_range(
+        chromatogram.source_time[0], chromatogram.source_time[-1]
+    )
+
+
+def _axes(chromatogram: Chromatogram) -> dict[str, object]:
+    """Full source-axis metadata for single-channel tools."""
+    time_meta, intensity_meta = _axis_parts(chromatogram)
+    return {
+        "time": {**time_meta, "source_range": _source_range(chromatogram)},
+        "intensity": intensity_meta,
+    }
+
+
+def _axis_catalog(
+    chromatograms: tuple[Chromatogram, ...],
+) -> tuple[dict[str, list[dict[str, object]]], list[dict[str, object]]]:
+    """Deduplicated axis metadata and per-channel references.
+
+    Channels in one response usually share source-unit metadata; it is
+    published once in ``provenance.axes`` and each channel keeps its indices
+    and its own source time range.
+    """
+    time_units: list[dict[str, object]] = []
+    intensity_units: list[dict[str, object]] = []
+    time_index: dict[str, int] = {}
+    intensity_index: dict[str, int] = {}
+    refs: list[dict[str, object]] = []
+    for chromatogram in chromatograms:
+        time_meta, intensity_meta = _axis_parts(chromatogram)
+        time_key = json.dumps(
+            time_meta, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
+        if time_key not in time_index:
+            time_index[time_key] = len(time_units)
+            time_units.append(time_meta)
+        intensity_key = json.dumps(
+            intensity_meta, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
+        if intensity_key not in intensity_index:
+            intensity_index[intensity_key] = len(intensity_units)
+            intensity_units.append(intensity_meta)
+        refs.append(
+            {
+                "time": time_index[time_key],
+                "intensity": intensity_index[intensity_key],
+                "range": _source_range(chromatogram),
+            }
+        )
+    return {"time": time_units, "intensity": intensity_units}, refs
 
 
 def _type_terms(chromatogram: Chromatogram) -> list[dict[str, object]]:
@@ -229,29 +296,29 @@ def _type_terms(chromatogram: Chromatogram) -> list[dict[str, object]]:
     ]
 
 
+def _eligibility(chromatogram: Chromatogram) -> dict[str, object]:
+    """Per-channel status and reason; the shared scope is published once."""
+    eligibility = chromatogram.measurement_eligibility
+    return {"status": eligibility.status, "reason": eligibility.reason}
+
+
 def _channel_type_metadata(chromatogram: Chromatogram) -> dict[str, object]:
     return {
         "chromatogram_kind": chromatogram.kind.value,
         "chromatogram_type_terms": _type_terms(chromatogram),
-        "measurement_eligibility": chromatogram.measurement_eligibility.as_dict(),
+        "measurement_eligibility": _eligibility(chromatogram),
     }
 
 
-def _channel(index: int, chromatogram: Chromatogram) -> dict[str, object]:
+def _channel(chromatogram: Chromatogram, axes: dict[str, object]) -> dict[str, object]:
     return {
-        "index": index,
         "id": chromatogram.id,
         "kind": chromatogram.kind.value,
         "chromatogram_type_terms": _type_terms(chromatogram),
-        "measurement_eligibility": chromatogram.measurement_eligibility.as_dict(),
+        "measurement_eligibility": _eligibility(chromatogram),
         "n_points": chromatogram.n_points,
         "origin": chromatogram.origin,
-        "backend": {
-            "name": chromatogram.backend,
-            "version": chromatogram.backend_version,
-        },
-        "extraction_parameters": chromatogram.extraction_parameters,
-        "axes": _axes(chromatogram),
+        "axes": axes,
     }
 
 
@@ -498,7 +565,7 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
         ms_level: int = 1,
         retention_time_range_min: list[float] | None = None,
         max_spectra: int = MAX_SPECTRA,
-    ) -> dict[str, object]:
+    ) -> CallToolResult:
         if not reconstruct_from_spectra and (
             targets_mz
             or tolerance != 5.0
@@ -554,7 +621,6 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
                 }
                 scope = reconstructed_reader_scope()
                 operation_arguments: dict[str, object] = {
-                    "path": snapshot.path,
                     "reconstruct_from_spectra": True,
                     "targets_mz": list(targets_mz or []),
                     "tolerance": tolerance,
@@ -569,7 +635,7 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
                 reader = "chromamcp.io.mzml"
                 backend_version = __version__
                 scope = reader_scope()
-                operation_arguments = {"path": snapshot.path}
+                operation_arguments = {}
         except ChromamcpError as exc:
             raise ToolError(str(exc)) from exc
         resolved = snapshot.path
@@ -606,36 +672,40 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
             },
             key=_content_key(*key_parts),
         )
-        return {
-            "schema_version": EVIDENCE_SCHEMA_VERSION,
-            "reference": reference,
-            "reader_scope": scope,
-            "backend": {"name": reader, "version": backend_version},
-            "reconstruction": reconstruction,
-            "n_channels": len(chromatograms),
-            "n_bytes": snapshot.n_bytes,
-            "channels": [
-                _channel(index, item) for index, item in enumerate(chromatograms)
-            ],
-            "provenance": _provenance(
-                resolved,
-                snapshot.sha256,
-                reader=reader,
-                reconstruction=reconstruction,
-                axes=[_axes(item) for item in chromatograms],
-                operation={
-                    "tool": "load_chromatogram",
-                    "arguments": operation_arguments,
-                },
-            ),
-            "event": _event(),
-        }
+        axes_catalog, axes_refs = _axis_catalog(chromatograms)
+        return _result(
+            {
+                "schema_version": EVIDENCE_SCHEMA_VERSION,
+                "reference": reference,
+                "reader_scope": scope,
+                "backend": {"name": reader, "version": backend_version},
+                "reconstruction": reconstruction,
+                "measurement_scope": MEASUREMENT_SCOPE,
+                "n_channels": len(chromatograms),
+                "n_bytes": snapshot.n_bytes,
+                "channels": [
+                    _channel(item, ref)
+                    for item, ref in zip(chromatograms, axes_refs, strict=True)
+                ],
+                "provenance": _provenance(
+                    resolved,
+                    snapshot.sha256,
+                    reader=reader,
+                    axes=axes_catalog,
+                    operation={
+                        "tool": "load_chromatogram",
+                        "arguments": operation_arguments,
+                    },
+                ),
+                "event": _event(),
+            }
+        )
 
     @server.tool(
         name="summarise_chromatogram",
         description="A compact description of a loaded handle; never the raw trace.",
     )
-    def summarise_chromatogram(reference: str) -> dict[str, object]:
+    def summarise_chromatogram(reference: str) -> CallToolResult:
         try:
             payload = store.get(reference, expect="chromatograms")
         except ChromamcpError as exc:
@@ -651,35 +721,39 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
             math.isfinite(low) and math.isfinite(high) for low, high in spans
         ):
             time_min = [min(low for low, _ in spans), max(high for _, high in spans)]
-        return {
-            "schema_version": EVIDENCE_SCHEMA_VERSION,
-            "reference": reference,
-            "reader_scope": payload.get("reader_scope", reader_scope()),
-            "backend": {
-                "name": payload.get("reader", "chromamcp.io.mzml"),
-                "version": payload.get("backend_version", __version__),
-            },
-            "reconstruction": payload.get("reconstruction"),
-            "n_channels": len(chromatograms),
-            "n_points_total": sum(item.n_points for item in chromatograms),
-            "n_bytes": payload["n_bytes"],
-            "time_min": time_min,
-            "channels": [
-                _channel(index, item) for index, item in enumerate(chromatograms)
-            ],
-            "provenance": _provenance(
-                payload["source"],
-                payload["sha256"],
-                reader=payload.get("reader", "chromamcp.io.mzml"),
-                reconstruction=payload.get("reconstruction"),
-                axes=[_axes(item) for item in chromatograms],
-                operation={
-                    "tool": "summarise_chromatogram",
-                    "arguments": {"reference": reference},
+        axes_catalog, axes_refs = _axis_catalog(chromatograms)
+        return _result(
+            {
+                "schema_version": EVIDENCE_SCHEMA_VERSION,
+                "reference": reference,
+                "reader_scope": payload.get("reader_scope", reader_scope()),
+                "backend": {
+                    "name": payload.get("reader", "chromamcp.io.mzml"),
+                    "version": payload.get("backend_version", __version__),
                 },
-            ),
-            "event": _event(),
-        }
+                "reconstruction": payload.get("reconstruction"),
+                "measurement_scope": MEASUREMENT_SCOPE,
+                "n_channels": len(chromatograms),
+                "n_points_total": sum(item.n_points for item in chromatograms),
+                "n_bytes": payload["n_bytes"],
+                "time_min": time_min,
+                "channels": [
+                    _channel(item, ref)
+                    for item, ref in zip(chromatograms, axes_refs, strict=True)
+                ],
+                "provenance": _provenance(
+                    payload["source"],
+                    payload["sha256"],
+                    reader=payload.get("reader", "chromamcp.io.mzml"),
+                    axes=axes_catalog,
+                    operation={
+                        "tool": "summarise_chromatogram",
+                        "arguments": {},
+                    },
+                ),
+                "event": _event(),
+            }
+        )
 
     @server.tool(
         name="integrate_peaks",
@@ -690,7 +764,7 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
     )
     def integrate_peaks(
         reference: str, channel: int, windows: list[list[int]]
-    ) -> dict[str, object]:
+    ) -> CallToolResult:
         try:
             payload = store.get(reference, expect="chromatograms")
         except ChromamcpError as exc:
@@ -769,33 +843,36 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
                 BaselineRule.LINEAR.value,
             ),
         )
-        return {
-            "schema_version": EVIDENCE_SCHEMA_VERSION,
-            "reference": peaks_ref,
-            "n_peaks": len(rows),
-            "channel": channel,
-            "baseline_rule": BaselineRule.LINEAR.value,
-            "windows": windows,
-            "peaks": rows,
-            **_channel_type_metadata(chromatogram),
-            "provenance": _provenance(
-                payload["source"],
-                payload["sha256"],
-                reader=payload.get("reader", "chromamcp.io.mzml"),
-                reconstruction=payload.get("reconstruction"),
-                axes=[axes],
-                operation={
-                    "tool": "integrate_peaks",
-                    "arguments": {
-                        "channel": channel,
-                        "windows": windows,
-                        "baseline_rule": BaselineRule.LINEAR.value,
-                        "source_reference": reference,
+        return _result(
+            {
+                "schema_version": EVIDENCE_SCHEMA_VERSION,
+                "reference": peaks_ref,
+                "n_peaks": len(rows),
+                "channel": channel,
+                "baseline_rule": BaselineRule.LINEAR.value,
+                "windows": windows,
+                "peaks": rows,
+                **_channel_type_metadata(chromatogram),
+                "measurement_scope": MEASUREMENT_SCOPE,
+                "provenance": _provenance(
+                    payload["source"],
+                    payload["sha256"],
+                    reader=payload.get("reader", "chromamcp.io.mzml"),
+                    reconstruction=payload.get("reconstruction"),
+                    axes=[axes],
+                    operation={
+                        "tool": "integrate_peaks",
+                        "arguments": {
+                            "channel": channel,
+                            "windows": windows,
+                            "baseline_rule": BaselineRule.LINEAR.value,
+                            "source_reference": reference,
+                        },
                     },
-                },
-            ),
-            "event": _event(),
-        }
+                ),
+                "event": _event(),
+            }
+        )
 
     @server.tool(
         name="compute_suitability",
@@ -809,7 +886,7 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
         void_time: float | None = None,
         pairs: list[list[int]] | None = None,
         replicate_areas: list[float] | None = None,
-    ) -> dict[str, object]:
+    ) -> CallToolResult:
         try:
             payload = store.get(peaks, expect="peaks")
         except ChromamcpError as exc:
@@ -880,34 +957,37 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
             not_evaluated.append(
                 {"metric_id": "rsd_replicates", "reason": "supply replicate_areas."}
             )
-        return {
-            "schema_version": EVIDENCE_SCHEMA_VERSION,
-            "peaks": peaks,
-            "n_peaks": len(rows),
-            "chromatogram_kind": payload.get("chromatogram_kind"),
-            "chromatogram_type_terms": payload.get("chromatogram_type_terms", []),
-            "measurement_eligibility": payload.get("measurement_eligibility"),
-            "metrics": metrics,
-            "not_evaluated": not_evaluated,
-            "provenance": _provenance(
-                payload["source"],
-                payload["sha256"],
-                reader=payload.get("reader", "chromamcp.io.mzml"),
-                reconstruction=payload.get("reconstruction"),
-                axes=[payload["axes"]],
-                operation={
-                    "tool": "compute_suitability",
-                    "arguments": {
-                        "peaks": peaks,
-                        "void_time": void_time,
-                        "pairs": pairs,
-                        "replicate_areas": replicate_areas,
-                        "baseline_rule": payload["baseline_rule"],
+        return _result(
+            {
+                "schema_version": EVIDENCE_SCHEMA_VERSION,
+                "peaks": peaks,
+                "n_peaks": len(rows),
+                "chromatogram_kind": payload.get("chromatogram_kind"),
+                "chromatogram_type_terms": payload.get("chromatogram_type_terms", []),
+                "measurement_eligibility": payload.get("measurement_eligibility"),
+                "measurement_scope": MEASUREMENT_SCOPE,
+                "metrics": metrics,
+                "not_evaluated": not_evaluated,
+                "provenance": _provenance(
+                    payload["source"],
+                    payload["sha256"],
+                    reader=payload.get("reader", "chromamcp.io.mzml"),
+                    reconstruction=payload.get("reconstruction"),
+                    axes=[payload["axes"]],
+                    operation={
+                        "tool": "compute_suitability",
+                        "arguments": {
+                            "peaks": peaks,
+                            "void_time": void_time,
+                            "pairs": pairs,
+                            "replicate_areas": replicate_areas,
+                            "baseline_rule": payload["baseline_rule"],
+                        },
                     },
-                },
-            ),
-            "event": _event(),
-        }
+                ),
+                "event": _event(),
+            }
+        )
 
     @server.tool(
         name="assess_sequence",
@@ -917,7 +997,7 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
             "not-evaluated results with provenance."
         ),
     )
-    def assess_sequence(reference: str, criteria_path: str) -> dict[str, object]:
+    def assess_sequence(reference: str, criteria_path: str) -> CallToolResult:
         try:
             result = evaluate_sequence(
                 reference,
@@ -928,7 +1008,7 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
             raise ToolError(str(exc)) from exc
         result["schema_version"] = EVIDENCE_SCHEMA_VERSION
         result["event"] = _event()
-        return result
+        return _result(result)
 
     @server.tool(
         name="trend_qc",
@@ -938,30 +1018,32 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
             "drift-slope and acceptance evidence without re-baselining."
         ),
     )
-    def trend_qc(reference: str) -> dict[str, object]:
+    def trend_qc(reference: str) -> CallToolResult:
         try:
             result = evaluate_trend(reference, policy=policy)
         except ChromamcpError as exc:
             raise ToolError(str(exc)) from exc
         result["schema_version"] = EVIDENCE_SCHEMA_VERSION
         result["event"] = _event()
-        return result
+        return _result(result)
 
     @server.tool(
         name="release_reference",
         description="Free a handle; it is not decorative.",
     )
-    def release_reference(reference: str) -> dict[str, object]:
+    def release_reference(reference: str) -> CallToolResult:
         try:
             store.release(reference)
         except ChromamcpError as exc:
             raise ToolError(str(exc)) from exc
-        return {
-            "schema_version": EVIDENCE_SCHEMA_VERSION,
-            "reference": reference,
-            "released": True,
-            "event": _event(),
-        }
+        return _result(
+            {
+                "schema_version": EVIDENCE_SCHEMA_VERSION,
+                "reference": reference,
+                "released": True,
+                "event": _event(),
+            }
+        )
 
     return server
 

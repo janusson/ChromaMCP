@@ -64,7 +64,9 @@ suitability calculation applies to that channel. Each channel carries an explici
 | `other` (missing or unlisted type term) | `not-evaluated` | Ingested and summarised, but chromatographic applicability cannot be established; peak integration is refused and sequence/trend peak measurements are `not-evaluated` |
 
 Eligibility is computed from the classified channel kind and is exposed additively in channel
-metadata and downstream evidence. Pure metric functions remain channel-agnostic array/arithmetic
+metadata and downstream evidence. Each channel carries `measurement_eligibility` with `status` and
+`reason`; the shared limited scope is published once per MCP response as top-level
+`measurement_scope`. Pure metric functions remain channel-agnostic array/arithmetic
 functions; the server and sequence layers enforce this eligibility gate before invoking them.
 
 Never done by the native reader: intensity conversion, a unit inferred from the chromatogram kind,
@@ -72,7 +74,7 @@ full schema or controlled-vocabulary checking, or reading spectra. The optional 
 adapter reconstructs TIC/BPC/XIC from spectra only when explicitly requested; it refuses referenceable
 parameter groups, missing precision, missing or name-only units and mixed units. `load_chromatogram`
 and `summarise_chromatogram` repeat the relevant backend reader scope; tools operating on a stored
-handle retain that scope in the handle's provenance and axes.
+handle retain that scope in the handle's provenance and axis metadata.
 
 ## Geometry
 
@@ -132,8 +134,10 @@ The native stored-channel reader remains the default.  With the optional
 `reconstruct_from_spectra` request delegates spectrum decoding to
 `msmcp.mzml` and TIC/BPC/targeted XIC extraction to `msmcp.chromatograms`.
 Every channel records its origin (`stored_by_acquisition_system` or
-`reconstructed_from_spectra`), actual backend name/version, extraction
-parameters, source SHA-256 and axis units.  Indexed mzML spectra, explicit
+`reconstructed_from_spectra`); the response records the shared actual backend
+name/version and, for reconstructed handles, the top-level reconstruction
+block with its extraction parameters. Source SHA-256 and axis units ride in
+provenance.  Indexed mzML spectra, explicit
 second/minute `unitAccession` values, zlib arrays and 32/64-bit precision are
 supported through that backend.  The adapter explicitly refuses
 `referenceableParamGroupRef`, missing precision, missing/name-only/conflicting
@@ -150,12 +154,22 @@ sequence evaluation documented in `docs/sequence-evaluation.md`, and `trend_qc` 
 bounded M3 longitudinal QC documented in `docs/longitudinal-qc.md`. Every tool response
 publishes top-level `schema_version: "1.0"`.
 
+Every tool response is one compact UTF-8 JSON text content block. The server returns a
+`CallToolResult` directly, so the SDK does not pretty-print the payload into `content` or repeat
+the same data in `structuredContent`. `load_chromatogram` and `summarise_chromatogram` share
+repeated metadata across channels: `provenance.axes` holds `time` and `intensity` unit catalogs,
+and each channel's `axes` carries catalog indices `time` and `intensity` plus that channel's own
+source `range`. The response `backend`, top-level `reconstruction` (including extraction
+parameters) and `measurement_scope` apply to every channel; each channel keeps its own `origin`.
+The resolved source path is published once in `provenance.input_file.path`; load operation
+arguments record only non-path reconstruction flags.
+
 `load_chromatogram` accepts explicit optional reconstruction parameters
 (`reconstruct_from_spectra`, `targets_mz`, `tolerance`, `tolerance_unit`,
 `ms_level`, `retention_time_range_min`, `max_spectra`) and returns the same seven
 tool surface; stored mode ignores no reconstruction parameters silently and
 refuses them if the explicit flag is absent. Channel metadata additively includes
-`chromatogram_type_terms` (with `cv_ref`) and `measurement_eligibility`;
+`chromatogram_type_terms` (with `cv_ref`) and `measurement_eligibility` status and reason;
 `integrate_peaks` and `compute_suitability` preserve the channel kind, retained type terms and
 eligibility in their responses and handle provenance within schema `1.0`.
 
