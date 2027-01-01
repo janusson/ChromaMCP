@@ -1,6 +1,6 @@
 # ChromaMCP
 
-> **Status: bounded M1–M3 implementation candidate on `main` (PR #9 merged at `4205be8`); no package release or tag has been published.** The repository contains a working local stdio MCP server for mzML chromatogram ingestion, cited chromatographic metrics, bounded sequence evaluation and bounded longitudinal QC. It is not a released product, and it makes no claim of fitness for a regulated decision or established analytical-method performance.
+> **Status: bounded M1–M3 implementation candidate on `main`; no package release or tag has been published.** The repository contains a working local stdio MCP server for mzML chromatogram ingestion, cited chromatographic metrics, bounded sequence evaluation and bounded longitudinal QC. It is not a released product, and it makes no claim of fitness for a regulated decision or established analytical-method performance.
 
 An MCP server intended to give AI clients chromatographic domain tools for analytical chromatography, including LC-MS, GC-MS and non-MS detector channels stored in mzML — so that a question about a method, a system, or a procedure resolves against a named source and explicit evidence rather than a plausible-sounding paragraph.
 

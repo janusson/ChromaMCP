@@ -14,11 +14,12 @@ caller's trace remains `not-evaluated`.
 |---|---|
 | Baseline commit | `f5e0f5ecac1bab8cea1e6e772d28a364752dc779` (`origin/main`, short `f5e0f5e`) |
 | Branch | `review/comprehensive-scientific-2026-12-24`, merged to `main` in PR #9 at `4205be873d49bd521765609c45b71db9e8cdf1d7`; the merged tree is byte-identical to reviewed head `167ce6ad38f637955bdddcf92f4a155c0826e51f` |
-| Candidate commit | `git rev-parse HEAD` for the commit containing this note; measurement and geometry code was last changed at `ad2191fd2098e902abb0eaff2870a223ca55cab4` (`ad2191f`). Later commits reconciled the merged status, ignored local worktrees, extended mzML chromatogram-type classification to additional PSI-MS terms, retained source CV references, and added fail-closed peak-measurement eligibility/refusal and downstream provenance without changing the metric equations. External experimental qualification is recorded at `ad2191f` in `notes/experimental-qualification.md` and `notes/experimental-longitudinal-qualification.md`; it was not rerun for these increments. |
+| Candidate commit | `git rev-parse HEAD` for the commit containing this note; measurement and geometry code was last changed at `ad2191fd2098e902abb0eaff2870a223ca55cab4` (`ad2191f`). Later commits reconciled the merged status, ignored local worktrees, extended mzML chromatogram-type classification to additional PSI-MS terms, retained source CV references, added fail-closed peak-measurement eligibility/refusal and downstream provenance, streamed `spectrumList` parsing, and trimmed duplicated eligibility metadata without changing the metric equations. External experimental qualification is recorded at `ad2191f` in `notes/experimental-qualification.md` and `notes/experimental-longitudinal-qualification.md`; it was not rerun for these increments. |
 | Synthetic suite | `tests/independent/` — `reference.py`, `test_synthetic_reference.py`, `test_robustness.py`, `test_mcp_interface.py` |
 | Baseline gate | Prior qualification history; baseline SHA `f5e0f5e` |
 | Candidate gate | `make check` at `dda2f9a`: Ruff format 82 files already formatted; Ruff passed; mypy 58 source files passed; basedpyright 0 errors/warnings/notes; pytest `400 passed in 19.95s`; independent suite `58 passed in 3.49s` |
 | Post-merge PSI-MS increment gate | `make check` on `feat/psi-ms-chromatogram-types` at the commit containing this note: Ruff format 82 files already formatted; Ruff passed; mypy 58 source files passed; basedpyright 0 errors/warnings/notes; pytest `446 passed in 23.35s` |
+| Post-merge streaming and response-bound fix gate | `make check` at `36c8dd3` (rebased onto `main` at `14b49a8`): Ruff format 82 files already formatted; Ruff passed; mypy 58 source files passed; basedpyright 0 errors/warnings/notes; pytest `447 passed in 31.41s` |
 | Package build/install | `uv build --out-dir ...` built sdist and wheel from `dda2f9a`; wheel installed in a fresh isolated Python 3.13.18 environment and imported as version `0.0.1` from `site-packages`; wheel carries `chromamcp` including `py.typed`, `LICENSE`, and no tests |
 | Dependency audit | `uv audit`: no known vulnerabilities or adverse project statuses in 55 packages; GitHub Dependabot reports the merged `opentelemetry-api` medium alert as fixed |
 
@@ -201,6 +202,21 @@ scripts were ad hoc release tooling and are not committed.
 - **Not repeated**: the external experimental qualification recorded at
   `ad2191f` was not rerun; the differential above and the unchanged metric
   modules are the basis for treating those results as still applicable.
+
+## Streaming and response-bound fix checks (2027-01-01)
+
+- **Response bound**: after PR #10 added per-channel `measurement_eligibility`,
+  `make check` on `main` at `14b49a8` failed locally with
+  `tests/test_server.py::test_a_100k_point_chromatogram_round_trips_as_a_handle`
+  (`the trace crossed the context boundary (4000 chars)`); the hosted CI runner's
+  shorter temporary path stayed under the bound. On a 205-character temporary
+  path the 100k-point response measured 4118 characters. Removing the
+  `reader_scope` line that restated per-channel eligibility and shortening the
+  per-channel scope wording (keeping every caveat) reduced it to 3926 characters
+  on the same path.
+- **Streaming parse**: `test_spectrum_list_is_pruned_while_chromatograms_are_read`
+  covers completed `spectrumList` children being discarded while chromatogram
+  channels and source-buffer identity are preserved.
 
 ## Demonstrated defects and candidate remediation
 
