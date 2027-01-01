@@ -6,12 +6,12 @@ nothing here restates them.
 
 | Question | Authority |
 |---|---|
-| What the project must never claim, and the v0.1 scope table | `AGENTS.md` §1–§3 |
-| The equation behind each metric, and its source | `SOURCES.md` |
-| The measured basis for each fixture bound | `TOLERANCES.md` |
-| The mzML subset, and the unit rules | `docs/axis-units.md` |
-| The criteria-file shape | `docs/criteria-contract.md` |
-| Client configuration | `docs/clients/` |
+| What the project must never claim, and the v0.1 scope table | [AGENTS.md](../AGENTS.md) §1–§3 |
+| The equation behind each metric, and its source | [SOURCES.md](../SOURCES.md) |
+| The measured basis for each fixture bound | [TOLERANCES.md](../TOLERANCES.md) |
+| The mzML subset, and the unit rules | [Axis and unit contract](axis-units.md) |
+| The criteria-file shape | [Criteria-file parse contract](criteria-contract.md) |
+| Client configuration | [Client configurations](clients/) |
 
 ## What M1 is
 
@@ -261,6 +261,35 @@ origin, eligibility and `unknown` intensity unit.
 - Bounded sequence evaluation is implemented in `docs/sequence-evaluation.md`;
   bounded longitudinal QC is implemented in `docs/longitudinal-qc.md`.
 
-Some docstrings cite milestone briefs that are private to the maintainer and are not distributed
-with this repository. Those citations identify an internal decision; they are not documents a
-reader here can open.
+## Unavailable decision context
+
+`M1-BRIEF.md`, `M2-BRIEF.md` and `PLAN.md` are private milestone records, not
+files distributed here. The links above and the source/test contracts below
+describe the implementation; they do not reconstruct the missing records or
+establish approval of an internal decision.
+
+- **Scope discrepancy remains open:** [AGENTS.md §3](../AGENTS.md#3-scope-boundaries)
+  assigns the MCP SDK/server to M2, while this map describes the implemented
+  stdio surface under M1. The missing records cannot establish the decision
+  needed to reconcile those statements. This documentation does not change the
+  scope table or claim that the discrepancy has been resolved.
+- **Criteria ambiguity:** the [criteria contract](criteria-contract.md#refusals-and-a2-decisions)
+  records the reported private-example ambiguity and the implemented A2 rule.
+- **Time-shift finding:** the [ground-truth tests](../tests/test_ground_truth.py)
+  retain the report that a private brief listed plate number as shift-invariant.
+  The [registered equation](../SOURCES.md#metric-register) depends on absolute
+  retention time. The brief's exact requirement cannot be checked here; the
+  finding remains open.
+
+## Inspectable source and test contracts
+
+| Contract | Distributed description and checks |
+|---|---|
+| Criteria YAML, parse only | [Shape, example and refusals](criteria-contract.md), [parser](../src/chromamcp/criteria/file.py), [tests](../tests/test_criteria.py) |
+| Record fields, versions, verdict vocabulary and injected run timestamp | [Dataclasses and serializer](../src/chromamcp/provenance/record.py), [record tests](../tests/test_provenance.py), [field checks](../tests/test_hardening.py) |
+| Estimator expectations and fixture properties | [Procedure and limitations](../TOLERANCES.md), [independent route](../tests/synthetic/measure.py), [property tests](../tests/test_ground_truth.py) |
+| Stdio tools and domain-error translation | [Server](../src/chromamcp/server/server.py), [wire tests](../tests/test_server.py) |
+| Handle prefix, content-derived keys, kind checks, capacity and release | [Reference store](../src/chromamcp/server/store.py), [wire tests](../tests/test_server.py) |
+
+These are software contracts. The scientific-source and applicability limitations
+in **What is not established** above remain in force.

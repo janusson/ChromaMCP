@@ -6,8 +6,9 @@ against an **estimator-level expected value** computed by an independent route
 two working rates.  The tolerance is the derived, recorded one from
 ``TOLERANCES.md`` — never a value chosen to make the test pass.
 
-It also runs the property tests ``M1-BRIEF.md`` §5.2.4 requires, which must hold
-for any correct implementation.
+It also checks intensity scaling, time shifts, time-unit scaling and sampling-rate
+stability. The time-shift docstring below preserves an unresolved private-brief
+discrepancy; the available [metric register](../SOURCES.md#metric-register) states the equations.
 """
 
 from __future__ import annotations
@@ -210,7 +211,7 @@ def test_relative_error_at_zero_expected_value_is_refused() -> None:
         _ = Residual("peak_height", 0.002, 20261011, 0.0, 0.0).relative
 
 
-# --- property tests (M1-BRIEF.md §5.2.4) ------------------------------------
+# --- property tests: scaling, shifts and sampling-rate stability -------------
 def test_intensity_scaling_leaves_shape_metrics_unchanged() -> None:
     time, intensity = fixtures.single_gaussian(fixtures.RATE_FINE)
     scaled = _sharpness_metrics((time, intensity * 10.0))
@@ -248,8 +249,10 @@ def test_time_shift_moves_retention_time_but_not_shape_ratios() -> None:
 
     The plate number is **not** in this set: ``N = 5.54 (tR / w½)²`` contains the
     absolute retention time, so shifting the origin changes ``N``.  That
-    diverges from ``M1-BRIEF.md`` §5.2.4, which lists ``N`` among the
-    shift-invariant metrics.  Per ``AGENTS.md`` §10 it is raised as a finding,
+    was recorded as diverging from a private milestone brief that listed ``N``
+    among shift-invariant metrics. That brief is not distributed, so its exact
+    requirement cannot be checked here. The available equation is in
+    [the register](../SOURCES.md#metric-register). Per ``AGENTS.md`` §10 this remains a finding,
     not silently resolved.  ``Rs`` and the symmetry factor are ratios of widths
     only, and are shift-invariant.
     """

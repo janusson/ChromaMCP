@@ -183,7 +183,8 @@ def capacity_factor(*, apex_time: float, void_time: float) -> MetricResult:
     Conventions.  ``t0`` (the void time) must be **supplied**; the tool never
     defaults it.  If ``t0`` is an estimate rather than a measurement, that must
     be reported separately, because the estimate's error propagates straight into
-    ``k′`` (``M1-BRIEF.md`` §3).
+    ``k′``. See the ``capacity_factor`` row in the
+    [metric register](../../../SOURCES.md#metric-register).
     """
     _require_positive("apex_time", apex_time)
     _require_positive("void_time", void_time)
@@ -310,7 +311,9 @@ def peak_to_valley(
     ``h_valley`` the valley height between them.
 
     Conventions.  It applies only to an unresolved pair and must not be emitted
-    in place of :func:`resolution` (``M1-BRIEF.md`` §3).  The baseline is stated
+    in place of :func:`resolution`; see the distinct ``peak_to_valley`` and
+    ``resolution_half_height`` rows in the [register](../../../SOURCES.md#metric-register).
+    The baseline is stated
     by the caller; a sloped baseline under the pair must be reduced to the level
     the caller is prepared to defend, not left implicit.  The valley must lie
     below both apex heights above that baseline; a valley at or above the minor
@@ -398,7 +401,8 @@ def peak_area(
     selected window do not enter the integral.
 
     Conventions.  The baseline is required and explicit; an area is never
-    presented as model-free (``M1-BRIEF.md`` §3).  It rejects the rectangular
+    presented as model-free; see the ``peak_area`` row marked ``ours`` in the
+    [register](../../../SOURCES.md#metric-register). It rejects the rectangular
     (mid-point) and Simpson rules, which give a different number from the same
     trace; the trapezoidal rule is used because it is what a caller reproducing
     the number by hand would write.
@@ -470,7 +474,8 @@ def rsd_replicates(replicates: Sequence[float] | NDArray[np.float64]) -> MetricR
 
     Conventions.  The replicate set is supplied explicitly — this metric belongs
     to the sequence layer and is computed only when a replicate list is handed to
-    it (``M1-BRIEF.md`` §3).  It uses the sample (``n − 1``) denominator and
+    it; see the ``rsd_replicates`` row in the
+    [register](../../../SOURCES.md#metric-register). It uses the sample (``n − 1``) denominator and
     rejects the population (``n``) denominator, which understates the spread at
     the small ``n`` system suitability uses.
 

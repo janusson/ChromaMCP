@@ -2,7 +2,8 @@
 
 The gate is an **over-the-wire** session: the server is spawned as a subprocess
 and driven with newline-delimited JSON-RPC on stdin/stdout, so the tests exercise
-the wire and not the local functions (``M2-BRIEF.md`` §3 D1, §8).  Everything on
+the wire and not the local functions; see the
+[surface map](../docs/m1-implemented-contract.md#mcp-surface). Everything on
 stdout must parse as a JSON-RPC frame; a tool error must arrive as ``isError``
 with its text intact; and a 100k-point chromatogram must round-trip as a handle.
 """

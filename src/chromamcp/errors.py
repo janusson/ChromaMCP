@@ -3,7 +3,7 @@
 Every expected failure is a named exception, so a caller can tell *why* a request
 failed and act on it.  A refused format, a malformed file and an unresolvable
 channel are distinct, actionable conditions — never a silently degraded number
-(``AGENTS.md`` §4, ``M1-BRIEF.md`` §7.4).
+(see [format refusals](../../AGENTS.md#4-formats)).
 
 The names describe what was observed, not a conclusion: a refused file is
 *refused* — the reader states no verdict on it.

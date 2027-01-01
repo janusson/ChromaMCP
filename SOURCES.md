@@ -74,5 +74,5 @@ control baseline only from the explicitly selected `reference_period`.
 
 **Consequence for the design:** the default limits above may ship as a *template* in an example
 criteria file, never as a baked-in opinion. The laboratory supplies its own criteria file; M1
-parses the file shape described in `docs/criteria-contract.md` and does not evaluate criteria
-(M3).
+parses the file shape described in the [criteria contract](docs/criteria-contract.md) and does
+not evaluate criteria (M3).

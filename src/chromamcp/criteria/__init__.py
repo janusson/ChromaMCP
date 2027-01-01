@@ -1,6 +1,6 @@
 """The criteria-file contract (W6).
 
-Parse and validate the criteria file ``M1-BRIEF.md`` §6 describes.  No
+Parse and validate the YAML [criteria contract](../../../docs/criteria-contract.md). No
 evaluation: this package answers "is this file well formed and complete?", not
 "does the method pass?".
 """

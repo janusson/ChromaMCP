@@ -2,7 +2,7 @@
 
 A tool that would return a chromatogram or a peak table returns a **short handle**
 instead: the data stays server-side, so a 100k-point trace never crosses the
-context boundary (``PLAN.md`` §7 — the M2 gate).  A handle is
+context boundary; see [the wire tests](../../../tests/test_server.py). A handle is
 ``ptr:chrom:<kind>:<name>``, it has a real lifecycle, and the store is **bounded**:
 ``release_reference`` frees a handle for real, and the store refuses to grow past
 its cap rather than leaking.
@@ -29,7 +29,7 @@ from typing import Any
 
 from chromamcp.errors import ReferenceError
 
-#: The stable prefix every handle carries (``PLAN.md`` §7, ``M2-BRIEF.md`` §5).
+#: The stable prefix every handle carries; exercised in tests/test_server.py.
 PREFIX = "ptr:chrom:"
 #: The most handles the store will hold at once.  A caller that keeps loading
 #: without releasing gets an explicit refusal, not unbounded memory growth.
@@ -75,8 +75,8 @@ class ReferenceStore:
 
         *expect* names the handle kind the caller needs.  A handle of the wrong
         kind is refused here with an actionable message, rather than surfacing a
-        ``KeyError`` at the call site — whose text the SDK withholds from the
-        model (``M2-BRIEF.md`` §7).
+        ``KeyError`` at the call site. The server translates the domain error
+        to ``ToolError``; the wire tests check that its diagnosis reaches the caller.
         """
         try:
             payload = self._items[reference]
