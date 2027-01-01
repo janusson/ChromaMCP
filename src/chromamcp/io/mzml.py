@@ -224,8 +224,8 @@ MEASUREMENT_NOT_APPLICABLE = "not-applicable"
 MEASUREMENT_NOT_EVALUATED = "not-evaluated"
 #: Limited meaning of an eligible status, shared by every channel.
 MEASUREMENT_SCOPE = (
-    "generic signal descriptors only; not detector linearity, quantitation, "
-    "unit/blank validity, peak identity, void time or method suitability"
+    "signal descriptors only; not detector linearity, quantitation, "
+    "unit/blank validity, peak identity, void time or suitability"
 )
 _CHROMATOGRAPHIC_DETECTOR_KINDS = frozenset(
     {

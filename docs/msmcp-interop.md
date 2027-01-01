@@ -75,8 +75,9 @@ the type assignment comes from spectra extraction rather than source XML.
 `reconstruct_from_spectra` parameters. Supplying reconstruction parameters
 without that flag is refused. A source with both channels has equivalent stored
 and reconstructed arrays under matched extraction parameters; the origin label
-keeps them distinct. Provenance handles include the reconstruction arguments
-and backend version so a reconstructed handle is reproducible for the same
+keeps them distinct. Provenance handles include the extraction arguments in the
+top-level reconstruction block, the source limits in `completeness`, and the
+backend name/version, so a reconstructed handle is reproducible for the same
 input and parameters.
 
 ## Probe evidence (2026-12-17)

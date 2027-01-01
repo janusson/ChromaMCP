@@ -172,6 +172,82 @@ def _event() -> dict[str, object]:
     return {"timestamp_utc": _utc_now(), "timestamp_note": _TIMESTAMP_NOTE}
 
 
+_DUPLICATED_EXTRACTION_KEYS = (
+    "intensity_units",
+    "mzml_container",
+    "max_spectra",
+    "resource_limit_counts",
+    "source_time_unit_accession",
+    "source_time_unit_name",
+    "time_conversion_factor_to_min",
+)
+_SELECTED_COUNTER_PAIRS = (
+    ("selected_representation_counts", "representation_counts"),
+    ("selected_polarity_counts", "polarity_counts"),
+    ("selected_empty_peak_array_spectra", "empty_peak_array_spectra"),
+)
+
+
+def _compact_reconstruction(
+    *,
+    origin: str,
+    extraction_parameters: dict[str, object],
+    acquisition: dict[str, object],
+    completeness: dict[str, object],
+    missing_observations: list[dict[str, object]],
+    warnings: list[str],
+    mzml_container: str,
+) -> dict[str, object]:
+    """Keep adapter provenance while removing metadata repeated elsewhere.
+
+    Source time-unit fields and intensity units live in ``provenance.axes``,
+    limits live in ``completeness`` and the backend lives at the response top
+    level.  Selected acquisition counters identical to their full counters,
+    the selected ms-level count derivable from the ms-level histogram and the
+    selected level equal to the extraction ``ms_level`` are omitted; the
+    histograms themselves are omitted only when they carry the single selected
+    level with the complete scanned-spectra count.  When a filter makes these
+    differ they remain here.
+    """
+    extraction = dict(extraction_parameters)
+    for key in _DUPLICATED_EXTRACTION_KEYS:
+        extraction.pop(key, None)
+    selected_acquisition = dict(acquisition)
+    # Coverage keys already carry ``_min``; the axis unit catalog carries the unit.
+    selected_acquisition.pop("retention_time_units", None)
+    for selected_key, complete_key in _SELECTED_COUNTER_PAIRS:
+        if selected_acquisition.get(selected_key) == selected_acquisition.get(
+            complete_key
+        ):
+            selected_acquisition.pop(selected_key, None)
+    counts = selected_acquisition.get("spectrum_counts_by_ms_level")
+    selected_ms_level = selected_acquisition.get("selected_ms_level")
+    if isinstance(counts, dict) and selected_acquisition.get(
+        "selected_ms_level_spectra"
+    ) == counts.get(str(selected_ms_level)):
+        selected_acquisition.pop("selected_ms_level_spectra", None)
+    if selected_ms_level == extraction.get("ms_level"):
+        selected_acquisition.pop("selected_ms_level", None)
+        if isinstance(counts, dict) and counts == {
+            str(selected_ms_level): selected_acquisition.get("scanned_spectra")
+        }:
+            selected_acquisition.pop("spectrum_counts_by_ms_level", None)
+    compact_completeness = dict(completeness)
+    if compact_completeness.get("scanned_spectra") == selected_acquisition.get(
+        "scanned_spectra"
+    ):
+        compact_completeness.pop("scanned_spectra", None)
+    return {
+        "origin": origin,
+        "extraction_parameters": extraction,
+        "acquisition": selected_acquisition,
+        "completeness": compact_completeness,
+        "missing_observations": missing_observations,
+        "warnings": warnings,
+        "mzml_container": mzml_container,
+    }
+
+
 def _metric(
     result: MetricResult, *, subject: str, peaks: list[str]
 ) -> dict[str, object]:
@@ -606,36 +682,22 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
                 chromatograms = adapter_result.chromatograms
                 reader = BACKEND_NAME
                 backend_version = adapter_result.backend_version
-                reconstruction = {
-                    "origin": "reconstructed_from_spectra",
-                    "backend": {
-                        "name": adapter_result.backend,
-                        "version": adapter_result.backend_version,
-                    },
-                    "extraction_parameters": adapter_result.extraction_parameters,
-                    "acquisition": adapter_result.acquisition,
-                    "completeness": adapter_result.completeness,
-                    "missing_observations": list(adapter_result.missing_observations),
-                    "warnings": list(adapter_result.warnings),
-                    "mzml_container": adapter_result.mzml_container,
-                }
+                reconstruction = _compact_reconstruction(
+                    origin="reconstructed_from_spectra",
+                    extraction_parameters=adapter_result.extraction_parameters,
+                    acquisition=adapter_result.acquisition,
+                    completeness=adapter_result.completeness,
+                    missing_observations=list(adapter_result.missing_observations),
+                    warnings=list(adapter_result.warnings),
+                    mzml_container=adapter_result.mzml_container,
+                )
                 scope = reconstructed_reader_scope()
-                operation_arguments: dict[str, object] = {
-                    "reconstruct_from_spectra": True,
-                    "targets_mz": list(targets_mz or []),
-                    "tolerance": tolerance,
-                    "tolerance_unit": tolerance_unit,
-                    "ms_level": ms_level,
-                    "retention_time_range_min": retention_time_range_min,
-                    "max_spectra": max_spectra,
-                }
             else:
                 allowed = resolve_path(path, policy=policy)
                 snapshot, chromatograms = read_chromatograms_with_source(allowed)
                 reader = "chromamcp.io.mzml"
                 backend_version = __version__
                 scope = reader_scope()
-                operation_arguments = {}
         except ChromamcpError as exc:
             raise ToolError(str(exc)) from exc
         resolved = snapshot.path
@@ -692,10 +754,7 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
                     snapshot.sha256,
                     reader=reader,
                     axes=axes_catalog,
-                    operation={
-                        "tool": "load_chromatogram",
-                        "arguments": operation_arguments,
-                    },
+                    operation={"tool": "load_chromatogram"},
                 ),
                 "event": _event(),
             }
@@ -746,10 +805,7 @@ def build_server(*, policy: FilesystemPolicy | None = None) -> MCPServer:
                     payload["sha256"],
                     reader=payload.get("reader", "chromamcp.io.mzml"),
                     axes=axes_catalog,
-                    operation={
-                        "tool": "summarise_chromatogram",
-                        "arguments": {},
-                    },
+                    operation={"tool": "summarise_chromatogram"},
                 ),
                 "event": _event(),
             }

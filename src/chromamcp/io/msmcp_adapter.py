@@ -88,21 +88,17 @@ def reconstructed_reader_scope() -> dict[str, object]:
     """Describe the bounded spectrum-derived adapter subset and omissions."""
     return {
         "recognized": [
-            "mzML spectrumList spectra, plain or indexedmzML",
-            "32/64-bit m/z and intensity arrays, uncompressed or zlib",
-            "optional MS-Numpress linear/PIC/SLOF with zlib when msmcp[numpress] "
-            "(pynumpress==0.1.5) is installed",
-            "second or minute scan-time unitAccession normalized to minutes",
-            "spectrum-derived TIC, BPC and targeted XIC via released MSMCP",
+            "spectrumList (plain/indexedmzML), 32/64-bit/zlib m/z+intensity, "
+            "optional MS-Numpress, MSMCP TIC/BPC/XIC, explicit time units to minutes",
         ],
         "omissions": [
-            "native chromatogramList channels (use the stored-channel reader)",
-            "referenceableParamGroupRef terms (refused, not resolved)",
-            "missing or conflicting precision (refused)",
-            "missing, name-only or mixed scan-time units (refused)",
-            "vendor formats and files outside mzML/mzML.gz",
-            "full mzML schema and CV checks",
-            "intensity-unit inference; reconstructed intensity units are unknown",
+            "native chromatogramList channels",
+            "referenceableParamGroupRef terms",
+            "missing/conflicting precision",
+            "invalid/mixed units",
+            "vendor formats",
+            "schema/CV checks",
+            "intensity-unit inference",
         ],
     }
 

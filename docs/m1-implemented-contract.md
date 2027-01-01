@@ -161,8 +161,13 @@ repeated metadata across channels: `provenance.axes` holds `time` and `intensity
 and each channel's `axes` carries catalog indices `time` and `intensity` plus that channel's own
 source `range`. The response `backend`, top-level `reconstruction` (including extraction
 parameters) and `measurement_scope` apply to every channel; each channel keeps its own `origin`.
-The resolved source path is published once in `provenance.input_file.path`; load operation
-arguments record only non-path reconstruction flags.
+The resolved source path is published once in `provenance.input_file.path`;
+`provenance.operation` records the tool identity, while reconstruction parameters are published
+once in the top-level `reconstruction` block (`extraction_parameters` and
+`completeness.max_spectra`). Reconstructed responses publish source time-unit and intensity-unit
+metadata once in `provenance.axes`, omit extraction fields already present there, in
+`completeness` or at the top-level `backend`, and omit acquisition counters only when they equal
+or are derivable from the remaining acquisition counts.
 
 `load_chromatogram` accepts explicit optional reconstruction parameters
 (`reconstruct_from_spectra`, `targets_mz`, `tolerance`, `tolerance_unit`,
